@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-prototype",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "web-prototype",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "tallgrass-prototype",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "tallgrass-prototype",
+        "run",
+        "dev"
+      ],
+      "port": 5174
+    }
+  ]
+}

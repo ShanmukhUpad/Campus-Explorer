@@ -1,0 +1,17 @@
+{
+  "name": "campus-table-web-prototype",
+  "private": true,
+  "type": "module",
+  "description": "Mouse-and-screen prototype of the UIUC campus planning table (three.js).",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch"
+  },
+  "dependencies": {
+    "3d-tiles-renderer": "^0.5.4",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

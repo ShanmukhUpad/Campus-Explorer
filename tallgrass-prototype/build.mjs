@@ -1,0 +1,60 @@
+// Bundles src/ (our code + three.js + the campus data) into ONE file: dist/index.html.
+// One file means you can double-click it, email it, or host it anywhere with no server or install.
+import * as esbuild from 'esbuild';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+
+// Cesium ion token for the Realistic view, read from .env (this folder or the project folder).
+// It ends up inside dist/index.html, so it MUST be a read-only token limited to the Google 3D Tiles asset.
+function readToken() {
+  for (const f of ['.env', '../.env']) {
+    try {
+      const m = readFileSync(f, 'utf8').match(/^\s*cesium_token\s*=\s*["']?([^"'\r\n]+)/im);
+      if (m) return m[1].trim();
+    } catch {}
+  }
+  return '';
+}
+const token = process.env.NO_TOKEN ? '' : readToken(); // NO_TOKEN=1 builds without it
+if (!token) console.log('No Cesium_Token in .env: Realistic view will be disabled.');
+
+const watch = process.argv.includes('--watch');
+
+const inline = {
+  name: 'inline-html',
+  setup(build) {
+    build.onEnd((result) => {
+      if (result.errors.length) return;
+      const js = result.outputFiles[0].text.replaceAll('</script', '<\\/script');
+      const html = readFileSync('src/index.html', 'utf8').replace('<!--APP-->', () => `<script>${js}</script>`);
+      mkdirSync('dist', { recursive: true });
+      writeFileSync('dist/index.html', html);
+      console.log(`dist/index.html written (${(html.length / 1024).toFixed(0)} KB)`);
+    });
+  },
+};
+
+const ctx = await esbuild.context({
+  entryPoints: ['src/main.js'],
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  write: false,
+  loader: { '.json': 'json' },
+  define: {
+    __CESIUM_TOKEN__: JSON.stringify(token),
+    // three's DRACOLoader builds default file paths from import.meta.url, which a one-file bundle doesn't have.
+    // Any valid URL works: realistic.js points the loader at Google's hosted Draco decoder instead.
+    'import.meta.url': JSON.stringify('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'),
+  },
+  plugins: [inline],
+});
+if (watch) {
+  // Dev mode: rebuild on every save and serve dist/ at http://localhost:5174 (refresh the page to see changes).
+  await ctx.watch();
+  const { createServer } = await import('node:http');
+  createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(readFileSync('dist/index.html'));
+  }).listen(5174, () => console.log('Open http://localhost:5174  (Ctrl+C to stop)'));
+}
+else { await ctx.rebuild(); await ctx.dispose(); }

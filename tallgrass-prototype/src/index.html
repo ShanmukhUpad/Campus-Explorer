@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tall Grass Planning Table (prototype)</title>
+<meta name="claude:search" content="An interactive 3D tabletop model of a university campus built with three.js. Rotate and zoom the miniature, click buildings for name and height, search to fly to a building, move a sun slider to study shadows, and measure distances. Looks like an architect's massing model on a round wooden table.">
+<style>
+  :root { --panel: rgba(24, 26, 31, 0.88); --line: rgba(255,255,255,0.1); --text: #ece8e1; --muted: #a29d94; --accent: #ffb547; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1f24; color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  canvas { display: block; }
+  .panel { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; backdrop-filter: blur(8px); }
+  #tools { top: 16px; left: 16px; width: 290px; max-height: calc(100% - 32px); overflow: auto; }
+  h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: 0.01em; }
+  .tools-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #collapse { padding: 0; width: 26px; height: 26px; line-height: 1; flex: none; font-size: 16px; }
+  /* Minimized: only the title bar stays. */
+  #tools.collapsed { width: auto; }
+  #tools.collapsed > :not(.tools-head) { display: none; }
+  #tools.collapsed h1 { margin: 0; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 12px; }
+  input[type=search], input[type=date] { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.06); color: var(--text); font: inherit; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  button { padding: 6px 11px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.08);
+    color: var(--text); font: inherit; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.14); }
+  button.on { background: var(--accent); color: #1d1f24; border-color: var(--accent); }
+  label.chk { display: inline-flex; gap: 6px; align-items: center; margin: 2px 12px 2px 0; cursor: pointer; }
+  #legend { list-style: none; padding: 0; margin: 6px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 12px; }
+  #legend[hidden] { display: none; }
+  #google-credits { position: absolute; right: 12px; bottom: 30px; max-width: 45vw; font-size: 11px; color: #fff; text-align: right;
+             background: rgba(0,0,0,.45); padding: 4px 8px; border-radius: 6px; }
+  /* Loading screen: covers the 3D view (the side panel stays usable above it) and fades out when done. */
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 5;
+             background: radial-gradient(circle at 50% 40%, #6f9fd8, #2c4f86 70%, #1d2c4a); transition: opacity .5s; }
+  #loading[hidden] { display: none; }
+  #tools { z-index: 10; }
+  /* Street names: white lettering with a soft dark outline, readable on photos and on the white model. */
+  #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+  #labels[hidden] { display: none; }
+  .street { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 600; letter-spacing: .04em; color: #fff;
+            text-shadow: 0 0 2px #1d2430, 0 0 4px #1d2430, 0 1px 3px rgba(0,0,0,.6); will-change: transform; }
+  .street.r0, .street.r1 { color: #ffe8b0; letter-spacing: .06em; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  .loading-card { width: min(360px, 80vw); text-align: center; }
+  .loading-title { font-size: 18px; font-weight: 600; margin-bottom: 14px; letter-spacing: .02em; }
+  #loading .bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,.18); overflow: hidden; }
+  #loading .bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--accent); transition: width .3s; }
+  #loading .pct { margin-top: 8px; color: #dfe8f5; }
+  /* Tall Grass loading screen: warm stone-and-prairie colors so the dark sign letters stand out. */
+  #loading { background: radial-gradient(circle at 50% 40%, #faf6ec, #e6dcc6 65%, #cbbd9c); }
+  #loading .logo { width: 100%; margin-bottom: 18px; }
+  #loading .loading-title { color: #4d4536; font-size: 14px; font-weight: 500; }
+  #loading .bar { background: rgba(60,50,30,.15); }
+  #loading .bar i { background: #6f8f3a; }
+  #loading .pct { color: #6f6553; }
+  .loading-card { width: min(440px, 84vw); }
+  #google-credits img { height: 16px; vertical-align: middle; margin-right: 6px; }
+  #google-credits a { color: #fff; }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #measure-out { margin-top: 8px; font-size: 13px; min-height: 1em; }
+  #info { top: 16px; right: 16px; width: 280px; }
+  #info h3 { margin: 0 0 4px; font-size: 17px; }
+  #info p { margin: 3px 0; }
+  #tooltip { position: fixed; pointer-events: none; background: #fff; color: #1d1f24; padding: 3px 8px; border-radius: 6px;
+    font-size: 12px; font-weight: 600; white-space: nowrap; }
+  #credits { position: absolute; right: 12px; bottom: 8px; font-size: 11px; color: var(--muted); }
+  #help { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; color: var(--muted);
+    background: var(--panel); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div id="tools" class="panel">
+  <div class="tools-head">
+    <h1>Tall Grass Planning Table</h1>
+    <button id="collapse" title="Minimize panel" aria-label="Minimize panel" aria-expanded="true">–</button>
+  </div>
+  <div class="muted" id="stats"></div>
+
+  <h2>Find a building</h2>
+  <input id="search" type="search" list="names" placeholder="Search a named building">
+  <datalist id="names"></datalist>
+
+  <h2>Shadow study</h2>
+  <div class="row"><span id="time-label"></span><span class="muted" id="sun-info"></span></div>
+  <div class="muted" id="sun-note" hidden>Realistic view shows the lighting from when the photos were taken.</div>
+  <input id="time" type="range" min="5" max="21" step="0.25" value="13">
+  <div class="row" style="gap:8px">
+    <input id="date" type="date" style="flex:1">
+    <button id="solstice" title="Longest day of the year">June 21</button>
+  </div>
+
+  <h2>Measure</h2>
+  <button id="measure">Measure distance</button>
+  <div id="measure-out"></div>
+
+  <h2>Layers</h2>
+  <label class="chk"><input type="checkbox" data-layer="buildings" checked>Buildings</label>
+  <label class="chk"><input type="checkbox" data-layer="roads" checked>Roads</label>
+  <label class="chk"><input type="checkbox" data-layer="paths" checked>Paths</label>
+  <label class="chk"><input type="checkbox" data-layer="grass" checked>Grass</label>
+  <label class="chk"><input type="checkbox" data-layer="water" checked>Water</label>
+  <label class="chk"><input type="checkbox" data-layer="trees" checked>Trees</label>
+  <label class="chk"><input type="checkbox" id="street-names" checked>Street names</label>
+
+  <h2>Look</h2>
+  <label class="chk"><input type="checkbox" id="realistic">Realistic (Google 3D photo mesh)</label>
+  <label class="chk"><input type="checkbox" id="color-by-type">Color by type</label>
+  <label class="chk"><input type="checkbox" id="storybook" checked>Storybook style (painted, inked)</label>
+  <div class="row" style="gap:8px"><span>Season</span>
+    <select id="season" style="flex:1"><option value="auto">Auto from date</option><option value="0">Spring</option><option value="1">Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select>
+  </div>
+  <label class="chk"><input type="checkbox" id="windows" checked>Windows (pattern, not surveyed)</label>
+  <label class="chk"><input type="checkbox" id="ao" checked>Soft shadows in corners (AO)</label>
+  <ul id="legend"></ul>
+</div>
+
+<div id="info" class="panel" hidden>
+  <h3 id="info-name"></h3>
+  <p class="muted" id="info-type"></p>
+  <p id="info-height"></p>
+  <p id="info-area"></p>
+</div>
+
+<div id="labels"></div>
+<div id="tooltip" hidden></div>
+<div id="google-credits" hidden></div>
+<div id="loading" hidden>
+  <div class="loading-card">
+    <svg class="logo" viewBox="0 0 620 300" role="img" aria-label="Tallgrass of Naperville">
+      <!-- Sweeping arcs behind the letters, like the engraved lines on the entrance sign -->
+      <g fill="none" stroke="#8a7f68" stroke-width="2.5" stroke-linecap="round" opacity=".55">
+        <path d="M262 10 C 230 70, 236 150, 268 218"/>
+        <path d="M290 6 C 262 70, 268 150, 300 222"/>
+        <path d="M322 8 C 300 60, 304 140, 332 214"/>
+        <path d="M356 14 C 340 60, 342 120, 362 170"/>
+      </g>
+      <text x="310" y="200" text-anchor="middle" textLength="560" lengthAdjust="spacingAndGlyphs"
+            font-family="Onyx, 'Bodoni MT Condensed', 'Bernard MT Condensed', 'Times New Roman', serif"
+            font-size="210" fill="#1c1c1e">tallgrass</text>
+      <line x1="40" y1="226" x2="580" y2="226" stroke="#8a7f68" stroke-width="2" opacity=".6"/>
+      <text x="310" y="276" text-anchor="middle" textLength="520" lengthAdjust="spacing"
+            font-family="Century, 'Century Schoolbook', Georgia, serif" font-size="34" fill="#6f6553">OF NAPERVILLE</text>
+    </svg>
+    <div class="loading-title">Loading the 3D city</div>
+    <div class="bar"><i></i></div>
+    <div class="muted pct">0%</div>
+  </div>
+</div>
+<div id="help">Drag to rotate · right-drag to pan · scroll to zoom · click a building · WASD move · Q/E turn · R/F zoom · Shift faster</div>
+<div id="credits">Map data © OpenStreetMap contributors, Overture Maps Foundation</div>
+<!--APP-->
+</body>
+</html>

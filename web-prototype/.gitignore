@@ -1,0 +1,3 @@
+node_modules/
+# Build output embeds the Cesium token, so it stays out of git
+dist/
