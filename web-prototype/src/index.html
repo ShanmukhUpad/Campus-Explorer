@@ -6,21 +6,14 @@
 <title>UIUC Campus Planning Table (prototype)</title>
 <meta name="claude:search" content="An interactive 3D tabletop model of a university campus built with three.js. Rotate and zoom the miniature, click buildings for name and height, search to fly to a building, move a sun slider to study shadows, and measure distances. Looks like an architect's massing model on a round wooden table.">
 <style>
-  :root { --panel: rgba(24, 26, 31, 0.88); --line: rgba(255,255,255,0.1); --text: #ece8e1; --muted: #a29d94; --accent: #ffb547; }
+  :root { --navy: #19284A; --orange: #ED681A; --panel: rgba(25, 40, 74, 0.92); --line: rgba(255,255,255,0.14); --text: #f3f1ee; --muted: #aab3c5; --accent: var(--orange); }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1f24; color: var(--text);
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--navy); color: var(--text);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   canvas { display: block; }
   .panel { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     padding: 14px 16px; backdrop-filter: blur(8px); }
-  #tools { top: 16px; left: 16px; width: 290px; max-height: calc(100% - 32px); overflow: auto; }
   h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: 0.01em; }
-  .tools-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  #collapse { padding: 0; width: 26px; height: 26px; line-height: 1; flex: none; font-size: 16px; }
-  /* Minimized: only the title bar stays. */
-  #tools.collapsed { width: auto; }
-  #tools.collapsed > :not(.tools-head) { display: none; }
-  #tools.collapsed h1 { margin: 0; }
   h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
   .muted { color: var(--muted); font-size: 12px; }
   input[type=search], input[type=date] { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
@@ -30,17 +23,17 @@
   button { padding: 6px 11px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.08);
     color: var(--text); font: inherit; cursor: pointer; }
   button:hover { background: rgba(255,255,255,0.14); }
-  button.on { background: var(--accent); color: #1d1f24; border-color: var(--accent); }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
   label.chk { display: inline-flex; gap: 6px; align-items: center; margin: 2px 12px 2px 0; cursor: pointer; }
   #legend { list-style: none; padding: 0; margin: 6px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 12px; }
   #legend[hidden] { display: none; }
   #google-credits { position: absolute; right: 12px; bottom: 30px; max-width: 45vw; font-size: 11px; color: #fff; text-align: right;
              background: rgba(0,0,0,.45); padding: 4px 8px; border-radius: 6px; }
-  /* Loading screen: covers the 3D view (the side panel stays usable above it) and fades out when done. */
+  /* Loading screen: covers the 3D view (the toolbar stays usable above it) and fades out when done. */
   #loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 5;
              background: radial-gradient(circle at 50% 40%, #6f9fd8, #2c4f86 70%, #1d2c4a); transition: opacity .5s; }
   #loading[hidden] { display: none; }
-  #tools { z-index: 10; }
+  #loading { z-index: 5; }
   #loading.done { opacity: 0; pointer-events: none; }
   .loading-card { width: min(360px, 80vw); text-align: center; }
   .loading-title { font-size: 18px; font-weight: 600; margin-bottom: 14px; letter-spacing: .02em; }
@@ -58,11 +51,63 @@
   #google-credits img { height: 16px; vertical-align: middle; margin-right: 6px; }
   #google-credits a { color: #fff; }
   #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
-  #measure-out { margin-top: 8px; font-size: 13px; min-height: 1em; }
-  #info { top: 16px; right: 16px; width: 280px; }
+  #pc-panel[hidden] { display: none; }
+  .pc-row { align-items: center; margin: 4px 0; }
+  .pc-row span { flex: none; width: 70px; color: var(--muted); font-size: 12px; }
+  .pc-row input { flex: 1; min-width: 0; }
+  select { padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--navy); color: var(--text); font: inherit; font-size: 13px; }
+  #pc-legend { list-style: none; padding: 0; margin: 6px 0 0; font-size: 12px; }
+  #pc-legend .ramp b { display: block; height: 10px; border-radius: 5px; margin: 2px 0; }
+  #pc-legend .ramp span { display: flex; justify-content: space-between; color: var(--muted); }
+  #pc-status { margin: 4px 0 0; }
+  #pc-status:empty { display: none; }
+  #pc-stats-box summary { cursor: pointer; margin-top: 6px; }
+  #pc-stats { font-size: 12px; border-collapse: collapse; width: 100%; margin-top: 4px; }
+  #pc-stats td { padding: 1px 0; }
+  #pc-stats td + td { text-align: right; color: var(--muted); }
+  #measure-out { font-size: 13px; }
+  /* Right column: the Look toolbar, its extra options, then the building info card. */
+  #right { position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+    max-height: calc(100% - 32px); z-index: 10; pointer-events: none; }
+  #right > * { pointer-events: auto; }
+  #right > .panel { position: relative; }
+  #right > .panel:not(#lookbar) { overflow: auto; }
+  #right > [hidden] { display: none; }
+  #lookbar { display: flex; align-items: center; gap: 4px; padding: 6px; z-index: 3; }
+  .pop { width: 300px; }
+  .pop h2 { margin-top: 0; }
+  #stats { margin: 8px 0 0; }
+  button.tool { padding: 0; border: 0; background: none; font: inherit; }
+  button.tool:hover { background: rgba(255,255,255,0.12); }
+  button.tool.on, button.tool.on:hover { background: var(--accent); }
+  #lookbar .sep { width: 1px; align-self: stretch; margin: 4px 3px; background: var(--line); }
+  .tool { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; cursor: pointer;
+    color: var(--text); transition: background .15s, color .15s; }
+  .tool:hover { background: rgba(255,255,255,0.12); }
+  .tool > input[type=checkbox] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+  .tool:has(input:checked), .tool.on { background: var(--accent); color: #fff; }
+  .tool.open { background: rgba(255,255,255,0.16); }
+  .tool:has(input:focus-visible), .tool:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tool:has(input:disabled) { opacity: .35; cursor: not-allowed; }
+  .ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico .fill { fill: currentColor; stroke: none; }
+  .tool-season select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .tool-season .ico { display: none; }
+  .tool-season[data-season="0"] .ico[data-s="0"], .tool-season[data-season="1"] .ico[data-s="1"],
+  .tool-season[data-season="2"] .ico[data-s="2"], .tool-season[data-season="3"] .ico[data-s="3"] { display: block; }
+  /* The name of each control appears only on hover (or keyboard focus). */
+  .tool::after { content: attr(data-label); position: absolute; top: calc(100% + 10px); right: 0; white-space: nowrap;
+    background: #fff; color: var(--navy); font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 6px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25); opacity: 0; transform: translateY(-3px); transition: opacity .12s, transform .12s;
+    pointer-events: none; z-index: 20; }
+  .tool:hover::after, .tool:has(:focus-visible)::after { opacity: 1; transform: none; }
+  #look-extra { width: 280px; }
+  #look-extra #legend { margin: 0; }
+  .pc-title { font-weight: 600; margin-bottom: 4px; }
+  #info { width: 280px; }
   #info h3 { margin: 0 0 4px; font-size: 17px; }
   #info p { margin: 3px 0; }
-  #tooltip { position: fixed; pointer-events: none; background: #fff; color: #1d1f24; padding: 3px 8px; border-radius: 6px;
+  #tooltip { position: fixed; pointer-events: none; background: #fff; color: var(--navy); padding: 3px 8px; border-radius: 6px;
     font-size: 12px; font-weight: 600; white-space: nowrap; }
   #credits { position: absolute; right: 12px; bottom: 8px; font-size: 11px; color: var(--muted); }
   #help { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; color: var(--muted);
@@ -70,54 +115,66 @@
 </style>
 </head>
 <body>
-<div id="tools" class="panel">
-  <div class="tools-head">
-    <h1>UIUC Campus Planning Table</h1>
-    <button id="collapse" title="Minimize panel" aria-label="Minimize panel" aria-expanded="true">–</button>
+<div id="right">
+  <div id="lookbar" class="panel" role="toolbar" aria-label="Tools and look">
+    <input type="checkbox" id="storybook" checked hidden>
+    <button class="tool" data-pop="search" data-label="Find a building" aria-label="Find a building" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+    <button class="tool" data-pop="sun" data-label="Shadow study (sun and time)" aria-label="Shadow study (sun and time)" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg></button>
+    <button class="tool" id="measure" data-label="Measure distance" aria-label="Measure distance" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg></button>
+    <button class="tool" data-pop="layers" data-label="Layers" aria-label="Layers" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg></button>
+    <span class="sep"></span>
+    <label class="tool" data-label="Realistic photo view (off: painted model)"><input type="checkbox" id="realistic" checked aria-label="Realistic photo view (off: painted model)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></label>
+    <label class="tool" data-label="Lidar point cloud"><input type="checkbox" id="pointcloud" aria-label="Lidar point cloud"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.3" class="fill"/><path d="M16.2 9.1A5 5 0 1 0 17 12"/><path d="M19.4 6.6A9 9 0 1 0 21 12"/><path d="M12 12l6-6"/></svg></label>
+    <span class="sep"></span>
+    <label class="tool" data-label="Color by type"><input type="checkbox" id="color-by-type" aria-label="Color by type"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11.5" r="1.2" class="fill"/><circle cx="9.5" cy="7.5" r="1.2" class="fill"/><circle cx="14.5" cy="7.5" r="1.2" class="fill"/><circle cx="17" cy="11" r="1.2" class="fill"/></svg></label>
+    <label class="tool tool-season" id="season-tool" data-label="Season" data-season="1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" data-s="0"><path d="M12 21v-8"/><path d="M12 13c0-4-3-6-7-6 0 4 3 6 7 6z"/><path d="M12 11c0-3 2.5-5 6-5 0 3-2.5 5-6 5z"/></svg><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" data-s="1"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" data-s="2"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"/><path d="M5 19l8-8"/></svg><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" data-s="3"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2"/></svg><select id="season" aria-label="Season"><option value="auto">Auto from date</option><option value="0">Spring</option><option value="1">Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select></label>
+    <label class="tool" data-label="Windows (pattern, not surveyed)"><input type="checkbox" id="windows" checked aria-label="Windows (pattern, not surveyed)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 9h16M4 15h16M12 3v18"/></svg></label>
+    <label class="tool" data-label="Soft shadows in corners (AO)"><input type="checkbox" id="ao" checked aria-label="Soft shadows in corners (AO)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M13 6h1.5M13 9h5M13 12h7M13 15h5M13 18h1.5"/></svg></label>
   </div>
-  <div class="muted" id="stats"></div>
-
-  <h2>Find a building</h2>
-  <input id="search" type="search" list="names" placeholder="e.g. Altgeld Hall">
-  <datalist id="names"></datalist>
-
-  <h2>Shadow study</h2>
-  <div class="row"><span id="time-label"></span><span class="muted" id="sun-info"></span></div>
-  <div class="muted" id="sun-note" hidden>Realistic view shows the lighting from when the photos were taken.</div>
-  <input id="time" type="range" min="5" max="21" step="0.25" value="15">
-  <div class="row" style="gap:8px">
-    <input id="date" type="date" style="flex:1">
-    <button id="solstice" title="Longest day of the year">June 21</button>
+  <div id="pop-search" class="panel pop" hidden>
+    <h2>Find a building</h2>
+    <input id="search" type="search" list="names" placeholder="e.g. Altgeld Hall">
+    <datalist id="names"></datalist>
+    <p class="muted" id="stats"></p>
   </div>
-
-  <h2>Measure</h2>
-  <button id="measure">Measure distance</button>
-  <div id="measure-out"></div>
-
-  <h2>Layers</h2>
-  <label class="chk"><input type="checkbox" data-layer="buildings" checked>Buildings</label>
-  <label class="chk"><input type="checkbox" data-layer="roads" checked>Roads</label>
-  <label class="chk"><input type="checkbox" data-layer="paths" checked>Paths</label>
-  <label class="chk"><input type="checkbox" data-layer="grass" checked>Grass</label>
-  <label class="chk"><input type="checkbox" data-layer="water" checked>Water</label>
-
-  <h2>Look</h2>
-  <label class="chk"><input type="checkbox" id="realistic" checked>Realistic (Google 3D photo mesh)</label>
-  <label class="chk"><input type="checkbox" id="color-by-type">Color by type</label>
-  <label class="chk"><input type="checkbox" id="storybook" checked>Storybook style (painted, inked)</label>
-  <div class="row" style="gap:8px"><span>Season</span>
-    <select id="season" style="flex:1"><option value="auto">Auto from date</option><option value="0">Spring</option><option value="1">Summer</option><option value="2">Autumn</option><option value="3">Winter</option></select>
+  <div id="pop-sun" class="panel pop" hidden>
+    <h2>Shadow study</h2>
+    <div class="row"><span id="time-label"></span><span class="muted" id="sun-info"></span></div>
+    <div class="muted" id="sun-note" hidden>Realistic view shows the lighting from when the photos were taken.</div>
+    <input id="time" type="range" min="5" max="21" step="0.25" value="15">
+    <div class="row" style="gap:8px">
+      <input id="date" type="date" style="flex:1">
+      <button id="solstice" title="Longest day of the year">June 21</button>
+    </div>
   </div>
-  <label class="chk"><input type="checkbox" id="windows" checked>Windows (pattern, not surveyed)</label>
-  <label class="chk"><input type="checkbox" id="ao" checked>Soft shadows in corners (AO)</label>
-  <ul id="legend"></ul>
-</div>
-
-<div id="info" class="panel" hidden>
+  <div id="pop-layers" class="panel pop" hidden>
+    <h2>Layers</h2>
+    <label class="chk"><input type="checkbox" data-layer="buildings" checked>Buildings</label>
+    <label class="chk"><input type="checkbox" data-layer="roads" checked>Roads</label>
+    <label class="chk"><input type="checkbox" data-layer="paths" checked>Paths</label>
+    <label class="chk"><input type="checkbox" data-layer="grass" checked>Grass</label>
+    <label class="chk"><input type="checkbox" data-layer="water" checked>Water</label>
+  </div>
+  <div id="measure-out" class="panel pop" hidden></div>
+  <div id="look-extra" class="panel" hidden>
+    <ul id="legend"></ul>
+    <div id="pc-panel" hidden>
+      <div class="pc-title">Lidar point cloud</div>
+      <div class="row pc-row"><span>Point size</span><input type="range" id="pc-size" min="0.4" max="2.5" step="0.1" value="1"></div>
+      <label class="chk"><input type="checkbox" id="pc-dem">Bare-earth DEM (from ground points)</label>
+      <ul id="pc-legend"></ul>
+      <p class="muted" id="pc-status"></p>
+      <details id="pc-stats-box" hidden><summary class="muted">Lidar statistics</summary><table id="pc-stats"></table></details>
+    </div>
+  </div>
+  <div id="info" class="panel" hidden>
   <h3 id="info-name"></h3>
   <p class="muted" id="info-type"></p>
+  <p id="info-floors"></p>
   <p id="info-height"></p>
   <p id="info-area"></p>
+  <p class="muted" id="info-source"></p>
+</div>
 </div>
 
 <div id="tooltip" hidden></div>
@@ -140,7 +197,7 @@
   </div>
 </div>
 <div id="help">Drag to rotate · right-drag to pan · scroll to zoom · click a building · WASD move · Q/E turn · R/F zoom · Shift faster</div>
-<div id="credits">Map data © OpenStreetMap contributors, Overture Maps Foundation</div>
+<div id="credits">Map data © OpenStreetMap contributors, Overture Maps Foundation · Floors: UIUC Facilities &amp; Services · Lidar and heights: USGS 3DEP (public domain)</div>
 <!--APP-->
 </body>
 </html>

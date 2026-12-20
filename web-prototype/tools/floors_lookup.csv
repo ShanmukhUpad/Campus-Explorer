@@ -1,0 +1,19 @@
+# Hand-checked floor counts / heights for named buildings that UIUC Facilities and OpenStreetMap do not cover.
+# Only figures actually found in a published source; source_url says where. below = levels below ground.
+name,floors,below,height_m,source_url,note
+309 Green,24,,82,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 268 ft
+HERE Champaign,27,,81,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 267 ft. Also https://skyscraperpage.com/b170302 (27 floors)
+Burnham 310,18,,68,https://en.wikipedia.org/wiki/Burnham_310,Infobox floor_count 18; 224 ft. OSM says 19
+The Tower at Third,21,,62,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 205 ft
+Skyline Tower,14,,52,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 169 ft
+Illini Tower,17,,51,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 166 ft. https://www.skydb.net/building/589168950/illini-tower-champaign/ also 17
+Bromley Hall,14,,46,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 151 ft
+Sherman Hall,13,,39,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 127 ft
+Park Place Tower,9,,33,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 108 ft
+Green Street Towers,8,,29,https://en.wikipedia.org/wiki/Campustown,_Champaign,_Illinois,Tallest buildings table (Emporis); 96 ft
+Seven07,14,,,https://www.forrent.com/il/champaign/seven07/v4cwdze,14 stories / 218 units (also apartmentfinder.com)
+Octave,7,,,https://www.multihousingnews.com/construction-underway-on-il-student-housing/,seven-story building (2018 construction report)
+Steven S. Wymer Hall,4,,,https://uofi150.news-gazette.com/people/steven-wymer,four-story building; opened 2025 (after the 2019 lidar)
+901 Western,5,,,https://apartments.com/901-western-urbana-il/dh0p8gl,5 stories / 84 units; built 2016
+Gregory Towers,6,,,https://apartmentfinder.com/Illinois/Champaign-Apartments/Gregory-Towers-Apartments-nmxcc9q,6 stories / 40 units
+Gregory Place East,5,,,https://www.apartments.com/gregory-place-east-urbana-il/0dw08b2/,140 units / 5 stories; built 2000

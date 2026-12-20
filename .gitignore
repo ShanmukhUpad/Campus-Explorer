@@ -1,3 +1,6 @@
 # Secrets: never commit
 .env
 .env.*
+
+# Downloaded lidar points (re-created by tools/measure_lidar.py)
+web-prototype/tools/.cache/

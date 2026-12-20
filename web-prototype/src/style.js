@@ -131,6 +131,12 @@ export const SharpenShader = {
       float k = greenish * clamp((sat - limit) / max(sat, 1e-4), 0.0, 1.0);
       col = mix(col, vec3(Y(col)), k);
       col = mix(col, col * 0.88, greenish * smoothstep(0.75, 0.95, hi)); // and not glowing
+      // Dither before the frame is cut to 8 bits per channel (CS 418 gpu.html / dither.html): +-1 level of
+      // triangular noise turns visible bands in the sky and in soft gradients into invisible grain.
+      vec2 p = gl_FragCoord.xy;
+      float n1 = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+      float n2 = fract(sin(dot(p, vec2(39.3468, 11.135))) * 24634.6345);
+      col += (n1 + n2 - 1.0) / 255.0;
       gl_FragColor = vec4(col, 1.0);
     }`,
 };

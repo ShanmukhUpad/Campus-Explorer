@@ -1,7 +1,7 @@
 // Bundles src/ (our code + three.js + the campus data) into ONE file: dist/index.html.
 // One file means you can double-click it, email it, or host it anywhere with no server or install.
 import * as esbuild from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 
 // Cesium ion token for the Realistic view, read from .env (this folder or the project folder).
 // It ends up inside dist/index.html, so it MUST be a read-only token limited to the Google 3D Tiles asset.
@@ -18,6 +18,7 @@ const token = process.env.NO_TOKEN ? '' : readToken(); // NO_TOKEN=1 builds with
 if (!token) console.log('No Cesium_Token in .env: Realistic view will be disabled.');
 
 const watch = process.argv.includes('--watch');
+const SIDE_FILES = ['campus_points.bin.gz']; // deploy these next to index.html
 
 const inline = {
   name: 'inline-html',
@@ -29,6 +30,8 @@ const inline = {
       mkdirSync('dist', { recursive: true });
       writeFileSync('dist/index.html', html);
       console.log(`dist/index.html written (${(html.length / 1024).toFixed(0)} KB)`);
+      // The lidar point cloud is too big to inline (~15 MB), so it sits next to index.html and loads on demand.
+      for (const f of SIDE_FILES) if (existsSync(`data/${f}`)) copyFileSync(`data/${f}`, `dist/${f}`);
     });
   },
 };
@@ -53,6 +56,13 @@ if (watch) {
   await ctx.watch();
   const { createServer } = await import('node:http');
   createServer((req, res) => {
+    const file = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
+    if (SIDE_FILES.includes(file) && existsSync(`dist/${file}`)) {
+      const data = readFileSync(`dist/${file}`);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', data.length);
+      return res.end(data);
+    }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(readFileSync('dist/index.html'));
   }).listen(5173, () => console.log('Open http://localhost:5173  (Ctrl+C to stop)'));

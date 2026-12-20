@@ -1,6 +1,8 @@
 """Turn Overture Maps parquet files into one small campus.json for the web prototype.
 
 Coordinates become meters around the Main Quad: x = east, z = south (three.js convention).
+Heights and floor counts here are only Overture's; run tools/enrich_buildings.py afterwards (see README) to replace
+them with UIUC floor lists, OpenStreetMap, published figures and lidar-measured heights.
 """
 import json, math, sys, pyarrow.parquet as pq
 from shapely import wkb
@@ -42,8 +44,10 @@ for b in pq.read_table(f'{SRC}/buildings.parquet').to_pylist():
     if not circle.contains(g.centroid): continue
     h = b['height'] or ((b['num_floors'] or 0) * 3.5) or (7 if b['subtype'] == 'residential' else 3 if b['class'] in ('garage','shed') else 9)
     for r in rings(g):
-        buildings.append({'n': (b['names'] or {}).get('primary'), 'h': round(h, 1), 'c': cat(b['class'], b['subtype']),
-                          'k': b['class'] or b['subtype'] or 'building', 'r': r})
+        rec = {'n': (b['names'] or {}).get('primary'), 'h': round(h, 1), 'c': cat(b['class'], b['subtype']),
+               'k': b['class'] or b['subtype'] or 'building', 'r': r}
+        if b['num_floors']: rec['f'], rec['fs'] = int(b['num_floors']), 'osm'  # kept; enrich_buildings.py refines it
+        buildings.append(rec)
 
 WIDTH = {'primary': 12, 'secondary': 10, 'tertiary': 8, 'residential': 6, 'unclassified': 6, 'service': 4,
          'footway': 2, 'pedestrian': 3, 'path': 2, 'cycleway': 2, 'steps': 2, 'standard_gauge': 3, 'unknown': 4}

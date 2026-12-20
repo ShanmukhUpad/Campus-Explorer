@@ -13,6 +13,7 @@ const snow = createSnow(); // falling snow, shown in winter
 import { buildTrees } from './trees.js';
 import { setupLook } from './look.js';
 import { createRealistic } from './realistic.js';
+import { createPointCloud, RAMP } from './pointcloud.js';
 import { sunPosition } from './sun.js';
 import { createKeyControls } from './keys.js';
 import { createSky } from './sky.js';
@@ -52,6 +53,7 @@ const updateKeys = createKeyControls(camera, controls); // WASD / arrows, Q/E tu
 
 // ---------- The model ----------
 const table = buildTable(campus.radius);
+const tableWood = table.children[0].material, WOOD = tableWood.color.getHex();
 scene.add(table);
 const ground = buildGround(campus);
 for (const m of Object.values(ground)) scene.add(m);
@@ -65,6 +67,10 @@ scene.add(buildings, buildingMesh, edges); // stylized trees are built but not s
 const realistic = createRealistic({ loaderEl: $('loading'), renderer, camera, lat: LAT, lon: LON, radius: campus.radius, creditsEl: $('google-credits'),
   trees: [], footprints: campus.buildings.map((b) => b.r[0]) });
 scene.add(realistic.group);
+
+// Lidar point cloud view (USGS 3DEP scan, April 2019). The ~15 MB file is only downloaded when switched on.
+const pointcloud = createPointCloud({ url: 'campus_points.bin.gz', onProgress: (p, text) => { $('pc-status').textContent = text; } });
+scene.add(pointcloud.group);
 
 // ---------- Lights ----------
 // Soft sky light so shadowed sides aren't black, plus one directional "sun" that casts shadows.
@@ -115,6 +121,9 @@ function applySeason(date = $('date').valueAsDate || new Date()) {
   const pick = $('season').value;
   const s = pick === 'auto' ? seasonFromDate(date) : Number(pick);
   $('season').options[0].textContent = `Auto from date (${SEASON_NAMES[seasonFromDate(date)]})`;
+  // The toolbar button shows the season's icon; its hover label names the choice.
+  $('season-tool').dataset.season = s;
+  $('season-tool').dataset.label = `Season: ${pick === 'auto' ? `auto from date (${SEASON_NAMES[s]})` : SEASON_NAMES[s]}`;
   if (s === seasonState.current) return;
   seasonState.current = s;
   trees.userData.setSeason(s);
@@ -143,36 +152,71 @@ function pick(event, objects) {
   return raycaster.intersectObjects(objects, false)[0] || null;
 }
 
+// Where each number on the info card comes from (see tools/enrich_buildings.py). Estimates are labelled as such.
+const FLOORS_SOURCE = { uiuc: 'UIUC Facilities & Services', web: 'published source', osm: 'OpenStreetMap', est: 'estimated from measured height' };
+const HEIGHT_SOURCE = { lidar: 'measured (USGS lidar, 2019)', osm: 'OpenStreetMap', web: 'published source',
+  floors: 'estimated from floor count', overture: 'estimate (Overture Maps)' };
+function floorsText(d) {
+  if (!d.floors) return 'Floors: unknown';
+  const n = d.floors, word = n === 1 ? 'floor' : 'floors';
+  let t = d.floorsSource === 'est' ? `About ${n} ${word}` : `${n} ${word}`;
+  if (d.groundFloor && n > 1) t += ` (ground + ${n - 1})`;
+  if (d.below) t += `, ${d.below} below ground`;
+  return t;
+}
+
 function select(mesh) {
   if (selected) selected.visible = false; // stand-ins are only drawn while selected
   selected = mesh;
   const panel = $('info');
   if (!mesh) { panel.hidden = true; return; }
   mesh.material = highlight;
-  mesh.visible = !$('realistic').checked; // no highlight in Realistic view: the photo stays untouched
+  mesh.visible = !overlayOn(); // no highlight over the photo or the point cloud: they stay untouched
   const d = mesh.userData;
   $('info-name').textContent = d.name || 'Unnamed building';
   $('info-type').textContent = `${CATEGORY_STYLE[d.category].label} · ${d.kind.replaceAll('_', ' ')}`;
-  $('info-height').textContent = `${d.height.toFixed(1)} m (${(d.height * 3.281).toFixed(0)} ft), about ${Math.max(1, Math.round(d.height / 3.5))} floors`;
-  $('info-area').textContent = `${Math.round(d.area).toLocaleString()} m² footprint`;
+  $('info-floors').textContent = floorsText(d);
+  $('info-height').textContent = `${d.height.toFixed(1)} m (${(d.height * 3.281).toFixed(0)} ft) tall`;
+  $('info-area').textContent = `${Math.round(d.area).toLocaleString()} m² footprint` + (d.year ? ` · built ${d.year}` : '');
+  $('info-source').textContent = `Floors: ${FLOORS_SOURCE[d.floorsSource] ?? 'no data'} · Height: ${HEIGHT_SOURCE[d.heightSource]}`;
   panel.hidden = false;
 }
 
 // Fly the camera to a building (used by search).
+// The flight is stepped by the main loop (one clock for everything). The look-at point moves in a straight line
+// (lerp); the viewing direction turns along the sphere (quaternion slerp, CS 418 lerp.html) and the distance is
+// lerped on its own, so the camera swings around instead of cutting through the scene. Smootherstep easing
+// (6t^5 - 15t^4 + 10t^3) starts and stops with no jolt in speed or acceleration.
+const flight = { on: false, t: 0, dur: 1.1, fromT: new THREE.Vector3(), toT: new THREE.Vector3(), dir: new THREE.Vector3(),
+  q: new THREE.Quaternion(), qk: new THREE.Quaternion(), d0: 0, d1: 0 };
+const _q0 = new THREE.Quaternion(), _off = new THREE.Vector3();
 function flyTo(mesh) {
   const box = new THREE.Box3().setFromObject(mesh);
   const c = box.getCenter(new THREE.Vector3());
-  const offset = camera.position.clone().sub(controls.target).setLength(Math.max(250, box.getSize(new THREE.Vector3()).length() * 3));
-  const from = { t: controls.target.clone(), p: camera.position.clone() };
-  const to = { t: c, p: c.clone().add(offset) };
-  const start = performance.now();
-  (function step(now) {
-    const k = Math.min(1, (now - start) / 900), e = k * k * (3 - 2 * k); // smoothstep easing
-    controls.target.lerpVectors(from.t, to.t, e);
-    camera.position.lerpVectors(from.p, to.p, e);
-    if (k < 1) requestAnimationFrame(step);
-  })(start);
+  _off.copy(camera.position).sub(controls.target);
+  flight.fromT.copy(controls.target); flight.toT.copy(c);
+  flight.d0 = _off.length(); flight.d1 = Math.max(250, box.getSize(new THREE.Vector3()).length() * 3);
+  flight.dir.copy(_off).normalize();
+  flight.q.identity(); // same viewing direction at both ends today; slerp keeps any future turn on the sphere
+  flight.t = 0; flight.on = true;
   select(mesh);
+}
+function stepFlight(dt) {
+  if (!flight.on) return;
+  flight.t = Math.min(1, flight.t + dt / flight.dur);
+  const k = flight.t, e = k * k * k * (k * (k * 6 - 15) + 10);
+  controls.target.lerpVectors(flight.fromT, flight.toT, e);
+  flight.qk.slerpQuaternions(_q0, flight.q, e);
+  _off.copy(flight.dir).applyQuaternion(flight.qk).multiplyScalar(THREE.MathUtils.lerp(flight.d0, flight.d1, e));
+  camera.position.copy(controls.target).add(_off);
+  if (k >= 1) flight.on = false;
+}
+// Depth precision (CS 418 clipping.html: use the depth buffer's bits well). Depth resolution is spent mostly near
+// the near plane, so keep it as far out as the view allows: a fixed 5 m wasted most of it when zoomed out, and
+// the flat ground layers could flicker. Updated only when it changes by more than 10%.
+function fitNearPlane() {
+  const near = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) * 0.03, 2, 120);
+  if (Math.abs(near - camera.near) > camera.near * 0.1) { camera.near = near; camera.updateProjectionMatrix(); }
 }
 
 // ---------- Measure tool ----------
@@ -208,6 +252,8 @@ function addMeasurePoint(p) {
 $('measure').addEventListener('click', () => {
   measuring = !measuring;
   $('measure').classList.toggle('on', measuring);
+  $('measure').setAttribute('aria-pressed', String(measuring));
+  $('measure-out').hidden = !measuring;
   measureGroup.clear(); measurePts = [];
   $('measure-out').textContent = measuring ? 'Click the first point on the model.' : '';
   renderer.domElement.style.cursor = measuring ? 'crosshair' : '';
@@ -266,7 +312,7 @@ for (const box of document.querySelectorAll('[data-layer]')) {
   box.addEventListener('change', () => {
     for (const o of layerTargets[box.dataset.layer]) {
       o.userData.layerOn = box.checked;
-      o.visible = box.checked && (o === buildings || o === buildingMesh || o === trees || !$('realistic').checked);
+      o.visible = box.checked && (o === buildings || o === buildingMesh || o === trees || !overlayOn());
     }
     refreshShadows();
   });
@@ -278,36 +324,103 @@ for (const s of Object.values(CATEGORY_STYLE)) {
   legend.appendChild(li);
 }
 
-// ---------- Minimize the side panel ----------
-// The choice is remembered between visits.
-function setCollapsed(on) {
-  $('tools').classList.toggle('collapsed', on);
-  $('collapse').textContent = on ? '+' : '–';
-  $('collapse').title = on ? 'Show panel' : 'Minimize panel';
-  $('collapse').setAttribute('aria-expanded', String(!on));
-  try { localStorage.setItem('tools-collapsed', on ? '1' : '0'); } catch {}
+// ---------- Toolbar popovers ----------
+// Search, shadow study and layers each open a small box under the toolbar; only one at a time. Esc closes it.
+function openPop(name) {
+  for (const b of document.querySelectorAll('[data-pop]')) {
+    const on = b.dataset.pop === name;
+    b.classList.toggle('open', on);
+    b.setAttribute('aria-expanded', String(on));
+    $(`pop-${b.dataset.pop}`).hidden = !on;
+  }
+  if (name === 'search') $('search').select();
 }
-$('collapse').addEventListener('click', () => setCollapsed(!$('tools').classList.contains('collapsed')));
-try { setCollapsed(localStorage.getItem('tools-collapsed') === '1'); } catch {}
+for (const b of document.querySelectorAll('[data-pop]')) b.addEventListener('click', () => openPop(b.classList.contains('open') ? null : b.dataset.pop));
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') openPop(null); });
 
 // ---------- Look toggles ----------
-// Building style depends on two switches: Realistic view wins, otherwise white or type colors.
+// Building style depends on the switches: Realistic view or the point cloud replace our model (only one of the two
+// at a time), otherwise white or type colors.
+const overlayOn = () => $('realistic').checked || $('pointcloud').checked;
 function applyStyle() {
-  const real = $('realistic').checked, byType = $('color-by-type').checked;
-  setColorMode(buildings, real ? 'hidden' : byType ? 'type' : 'white', selected);
-  if (selected) selected.visible = !real; // highlight box only in our own model, never over the photo
-  legend.hidden = real || !byType;
-  $('color-by-type').disabled = real;
+  const real = $('realistic').checked, points = $('pointcloud').checked, overlay = real || points;
+  const byType = $('color-by-type').checked;
+  setColorMode(buildings, overlay ? 'hidden' : byType ? 'type' : 'white', selected);
+  if (selected) selected.visible = !overlay; // highlight box only in our own model, never over the photo or points
+  legend.hidden = overlay || !byType;
+  $('color-by-type').disabled = overlay;
   realistic.setVisible(real);
   // The photo mesh replaces our own ground, edges and trees; it also has its own baked-in lighting and shadows.
   // Trees are off in both views, and the scan's own trees are left as they are (not flattened).
-  for (const o of [edges, ...Object.values(ground)]) o.visible = !real && (o.userData.layerOn ?? true);
-  look.setAO(!real && $('ao').checked);
+  for (const o of [edges, ...Object.values(ground)]) o.visible = !overlay && (o.userData.layerOn ?? true);
+  look.setAO(!overlay && $('ao').checked);
   look.setPhotoSeason(real); // seasonal recoloring is for the photo tiles only
   $('sun-note').hidden = !real;
-  table.position.y = real ? -12 : 0; // real ground isn't flat: drop the table so low spots aren't hidden
+  table.position.y = overlay ? -12 : 0; // real ground isn't flat: drop the table so low spots aren't hidden
+  // Under the point cloud the wooden top would show brown through the gaps between points: make it a dark backdrop.
+  tableWood.color.setHex(points ? 0x0b1428 : WOOD);
+  $('pc-panel').hidden = !points;
+  $('look-extra').hidden = legend.hidden && !points; // the box under the toolbar only appears when it has something
+  pointcloud.setVisible(points && pointcloud.loaded);
+  if (points && !pointcloud.loaded) {
+    pointcloud.load().then(() => { showPointCloudInfo(); applyStyle(); })
+      .catch((e) => { $('pc-status').textContent = `Could not load the point cloud (${e.message}).`; });
+  }
   refreshShadows();
 }
+
+// ---------- Point cloud controls ----------
+// Every point is shown, coloured by elevation; the legend gives the elevation range (and the DEM's when it's on).
+const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
+function pcLegend() {
+  const ul = $('pc-legend'), h = pointcloud.header;
+  ul.innerHTML = '';
+  if (!h) return;
+  const ramp = (lo, hi) => {
+    const li = document.createElement('li'); li.className = 'ramp';
+    li.innerHTML = `<b style="background:linear-gradient(90deg,${RAMP.map(hex).join(',')})"></b><span><em>${lo}</em><em>${hi}</em></span>`;
+    ul.appendChild(li);
+  };
+  const [lo, hi] = pointcloud.elevationRange();
+  ramp(`${(lo + h.zref).toFixed(0)} m`, `${(hi + h.zref).toFixed(0)} m above sea level`);
+  if ($('pc-dem').checked && pointcloud.demRange()) {
+    const [dlo, dhi] = pointcloud.demRange();
+    ramp(`DEM ${(dlo + h.zref).toFixed(0)} m`, `${(dhi + h.zref).toFixed(0)} m`);
+  }
+}
+function showPointCloudInfo() {
+  const h = pointcloud.header, st = h.stats, M = (v) => `${(v / 1e6).toFixed(1)} million`;
+  const rows = [
+    ['Captured', new Date(h.source.captured + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })],
+    ['Points in the 1 km circle', M(st.points)], ['Density', `${st.density_per_m2} per m²`],
+    ['1st returns', `${st.first_return_pct}%`], ['Single returns', `${st.single_return_pct}%`], ['Ground', `${st.ground_pct}%`],
+    ['Elevation', `${st.elevation_m[0]} – ${st.elevation_m[1]} m`],
+    ['Shown here', `${M(h.n)} (one per ${h.voxel_m} m cube)`],
+    ...Object.entries(st.classes).map(([name, c]) => [`${name} (class ${c.code})`, `${c.pct}%`]),
+  ];
+  $('pc-stats').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+  $('pc-stats-box').hidden = false;
+  $('pc-status').textContent = '';
+  pcLegend();
+}
+$('pc-size').addEventListener('input', (e) => pointcloud.setPointSize(parseFloat(e.target.value)));
+$('pc-dem').addEventListener('change', (e) => { pointcloud.setDem(e.target.checked); pcLegend(); refreshShadows(); });
+// The point cloud is shown plain: Storybook (paint, ink, bloom) is switched off while it's on, and restored after.
+let storybookBefore = null;
+function setStorybookFor(points) {
+  const box = $('storybook');
+  if (points && storybookBefore === null) { storybookBefore = box.checked; box.checked = false; }
+  else if (!points && storybookBefore !== null) { box.checked = storybookBefore; storybookBefore = null; }
+  else return;
+  box.disabled = points;
+  box.dispatchEvent(new Event('change'));
+}
+$('pointcloud').addEventListener('change', (e) => {
+  if (e.target.checked) $('realistic').checked = false;
+  setStorybookFor(e.target.checked);
+  applyStyle();
+});
+$('realistic').addEventListener('change', (e) => { if (e.target.checked) { $('pointcloud').checked = false; setStorybookFor(false); } });
 $('color-by-type').addEventListener('change', applyStyle);
 $('realistic').addEventListener('change', applyStyle);
 if (!realistic.available) { $('realistic').disabled = true; $('realistic').parentElement.title = 'Add Cesium_Token to .env and rebuild'; }
@@ -315,7 +428,7 @@ legend.hidden = true;
 $('storybook').addEventListener('change', (e) => { look.setStorybook(e.target.checked); sky.userData.setClouds(e.target.checked); });
 $('season').addEventListener('change', () => applySeason());
 $('windows').addEventListener('change', (e) => setWindows(buildings, e.target.checked));
-$('ao').addEventListener('change', (e) => look.setAO(e.target.checked && !$('realistic').checked));
+$('ao').addEventListener('change', (e) => look.setAO(e.target.checked && !overlayOn()));
 
 // ---------- Sun controls ----------
 $('date').valueAsDate = new Date(new Date().getFullYear(), 5, 21); // opens on June 21 (summer, long shadows)
@@ -350,6 +463,7 @@ function applyRatio(r) {
   renderer.setSize(window.innerWidth, window.innerHeight);
   look.setSize(window.innerWidth, window.innerHeight);
   realistic.resize();
+  pointcloud.setViewport(window.innerHeight * r, camera.fov); // point sizes are in framebuffer pixels
 }
 applyRatio(ratio);
 let fpsTime = 0, fpsFrames = 0, lastFrame = performance.now(), goodSeconds = 0;
@@ -374,14 +488,17 @@ renderer.setAnimationLoop((time) => {
   timer.update(time);
   const dt = Math.min(timer.getDelta(), 0.1);
   updateKeys(dt);
+  stepFlight(dt);
   sky.position.copy(camera.position); // keep the sky centred on the viewer
   controls.update();
+  fitNearPlane();
+  pointcloud.update(camera);
   realistic.update();
   look.render();
   snow.render(renderer, camera, controls.target, dt); // on top of the painted frame, so flakes stay crisp
   adaptResolution(performance.now());
 });
-window.__campus = { scene, camera, controls, buildings, flyTo, select, renderer, getRatio: () => ratio }; // handy for debugging in the console
+window.__campus = { scene, camera, controls, buildings, flyTo, select, renderer, pointcloud, getRatio: () => ratio }; // handy for debugging in the console
 
 // Opening view: Realistic on (when a token is built in), then fly to the Illini Union.
 if (realistic.available) applyStyle(); else $('realistic').checked = false;

@@ -132,7 +132,14 @@ export function createRealistic({ loaderEl, renderer, camera, lat, lon, radius, 
     tiles.setCamera(camera);
     tiles.setResolutionFromRenderer(camera, renderer);
     tiles.addEventListener('load-model', ({ scene }) => {
-      scene.traverse((o) => { if (o.material) clipToCircle(o.material, radius); });
+      // Trilinear mipmapping is already on for the photo textures; anisotropic filtering on top keeps the ground
+      // sharp at the shallow angles a tabletop view uses, instead of blurring into the distance.
+      const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      scene.traverse((o) => {
+        if (!o.material) return;
+        clipToCircle(o.material, radius);
+        if (o.material.map) { o.material.map.anisotropy = aniso; o.material.map.needsUpdate = true; }
+      });
       pending.add(scene);
     });
     tiles.addEventListener('dispose-model', ({ scene }) => pending.delete(scene));

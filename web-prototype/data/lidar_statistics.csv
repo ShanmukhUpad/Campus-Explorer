@@ -1,0 +1,24 @@
+Category,Item,Code,Points,Percent
+Classification,Unclassified,1,8071326,25.97
+Classification,Ground,2,8635665,27.79
+Classification,Low vegetation,3,425297,1.37
+Classification,Medium vegetation,4,1953161,6.28
+Classification,High vegetation,5,5861604,18.86
+Classification,Building,6,6074413,19.54
+Classification,Low noise,7,52430,0.17
+Classification,Bridge deck,17,828,0.0
+Classification,High noise,18,5511,0.02
+Return,Return 1,1,24998632,80.43
+Return,Return 2,2,4546048,14.63
+Return,Return 3,3,1273057,4.1
+Return,Return 4,4,245730,0.79
+Return,Return 5,5,16273,0.05
+Return,Return 6,6,449,0.0
+Return,Return 7,7,46,0.0
+Return,First return,,24998632,80.4
+Return,Last return,,23815652,76.6
+Return,Single return,,19856065,63.9
+Summary,All points,,31080235,100
+Summary,Density (points per m2) over 3.14 km2,,,9.9
+Summary,Elevation range m (0.1-99.9 pct),,,215.4 - 287.4
+Source,USGS 3DEP IL_8County_PlusChampaign_B3_QL1_2019,,,captured 2019-04-16

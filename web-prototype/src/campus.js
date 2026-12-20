@@ -40,13 +40,16 @@ function ringArea(flat) {
 
 // Facades, drawn by the GPU instead of with textures, so they stay sharp at any zoom (the Living DC approach).
 // The building SHAPES and HEIGHTS are real data; the window pattern is representative: a regular grid sized by
-// building type, not each building's real windows. Per building the shader knows its height and type (aBuild).
-//   - every 3.5 m a faint floor line (one storey)
+// building type, not each building's real windows. Per building the shader knows its height, type and storey height (aBuild).
+//   - a faint floor line every storey: height / floor count when the floor count is known, else every 3.5 m
 //   - windows only on whole floors that fit under the roof line; houses get small, spaced windows,
 //     larger buildings get wide window bands; parking decks get none
 //   - far away, the window grid melts into its average tone instead of shimmering
 //   - after sunset about a third of the windows light up warm (uNight), which the Storybook glow picks up
-const FLOOR = 3.5;
+const FLOOR = 3.5; // default storey height (m) when a building has no floor count
+
+/** Storey height for the facade: the building's height split over its floors, kept to a believable range. */
+export function storeyHeight(b) { return b.f ? Math.min(5.5, Math.max(2.8, b.h / b.f)) : FLOOR; }
 export const KIND = { residential: 0, parking: 2 }; // anything else: 1 (wide window bands)
 function addFacade(material) {
   const uniforms = { uNight: { value: 0 }, uWindows: { value: 1 }, uSnow: { value: 0 } };
@@ -55,10 +58,10 @@ function addFacade(material) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec2 aBuild;          // x: building height (m), y: kind
+        attribute vec3 aBuild;          // x: building height (m), y: kind, z: storey height (m)
         varying vec3 vFacadePos;
         varying vec2 vWallDir;
-        varying vec2 vBuild;
+        varying vec3 vBuild;
         varying float vWall;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vFacadePos = (modelMatrix * vec4(transformed, 1.0)).xyz;
@@ -72,7 +75,7 @@ function addFacade(material) {
         uniform float uSnow;
         varying vec3 vFacadePos;
         varying vec2 vWallDir;
-        varying vec2 vBuild;
+        varying vec3 vBuild;
         varying float vWall;
         float facadeHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
         // Soft-edged 0..1 "inside [a, b]" with antialiasing width w.
@@ -80,7 +83,7 @@ function addFacade(material) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         float winMask = 0.0, winLit = 0.0;
         if (vWall > 0.5) {
-          float y = vFacadePos.y, fy = y / ${FLOOR.toFixed(1)};
+          float storey = vBuild.z, y = vFacadePos.y, fy = y / storey;
           float storeyPx = fwidth(fy);                                  // how big one storey is on screen
           float near = 1.0 - smoothstep(0.12, 0.35, storeyPx);          // 1 close up, 0 far away
           float band = 1.0 - smoothstep(0.0, max(storeyPx * 1.5, 0.07), fract(fy));
@@ -94,7 +97,7 @@ function addFacade(material) {
             float u = dot(vFacadePos.xz, vWallDir) / spacing;
             float fu = fract(u), fl = floor(fy);
             float wu = fwidth(u) * 0.75, wv = fwidth(fy) * 0.75;
-            float whole = step((fl + 1.0) * ${FLOOR.toFixed(1)}, height - 0.4) * step(0.0, fl); // full storey under the roof
+            float whole = step((fl + 1.0) * storey, height - 0.4) * step(0.0, fl); // full storey under the roof
             float m = facadeBox(fu, 0.5 - halfW, 0.5 + halfW, wu) * facadeBox(fract(fy), lo_hi.x, lo_hi.y, wv);
             float avg = 2.0 * halfW * (lo_hi.y - lo_hi.x);              // average coverage, used far away
             winMask = mix(avg * 0.6, m, near) * whole;
@@ -142,7 +145,11 @@ export function buildBuildings(data) {
     geom.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geom, standInMaterial);
     mesh.visible = false; // never drawn unless selected; raycasting still finds it
-    mesh.userData = { name: b.n, height: b.h, category: b.c, kind: b.k, area: ringArea(b.r[0]) };
+    // f floors at/above ground (fs: uiuc|web|osm|est), fb below ground, fg: count includes a ground floor,
+    // hs: where the height comes from (lidar|osm|web|floors|overture), y: year built, id: UIUC building number
+    mesh.userData = { name: b.n, height: b.h, category: b.c, kind: b.k, area: ringArea(b.r[0]),
+      floors: b.f ?? null, floorsSource: b.fs ?? null, below: b.fb ?? 0, groundFloor: !!b.fg,
+      heightSource: b.hs ?? 'overture', year: b.y ?? null, uiucId: b.id ?? null };
     group.add(mesh);
     geoms.push(geom);
   }
@@ -153,9 +160,13 @@ export function buildBuildings(data) {
   let v = 0;
   geoms.forEach((g, i) => { owner.fill(i, v, v + g.attributes.position.count); v += g.attributes.position.count; });
   merged.setAttribute('color', new THREE.BufferAttribute(new Float32Array(owner.length * 3), 3));
-  const build = new Float32Array(owner.length * 2); // per vertex: its building's height and kind, for the facade shader
-  for (let i = 0; i < owner.length; i++) { const b = data.buildings[owner[i]]; build[i * 2] = b.h; build[i * 2 + 1] = KIND[b.c] ?? 1; }
-  merged.setAttribute('aBuild', new THREE.BufferAttribute(build, 2));
+  const build = new Float32Array(owner.length * 3); // per vertex: its building's height, kind and storey height, for the facade shader
+  const storeys = data.buildings.map(storeyHeight);
+  for (let i = 0; i < owner.length; i++) {
+    const b = data.buildings[owner[i]];
+    build[i * 3] = b.h; build[i * 3 + 1] = KIND[b.c] ?? 1; build[i * 3 + 2] = storeys[owner[i]];
+  }
+  merged.setAttribute('aBuild', new THREE.BufferAttribute(build, 3));
   const mesh = new THREE.Mesh(merged, addFacade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })));
   mesh.name = 'buildings-merged';
   mesh.castShadow = true;
