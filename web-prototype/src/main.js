@@ -318,7 +318,7 @@ $('windows').addEventListener('change', (e) => setWindows(buildings, e.target.ch
 $('ao').addEventListener('change', (e) => look.setAO(e.target.checked && !$('realistic').checked));
 
 // ---------- Sun controls ----------
-$('date').valueAsDate = new Date();
+$('date').valueAsDate = new Date(new Date().getFullYear(), 5, 21); // opens on June 21 (summer, long shadows)
 $('time').addEventListener('input', updateSun);
 $('date').addEventListener('input', updateSun);
 $('solstice').addEventListener('click', () => {
@@ -382,3 +382,8 @@ renderer.setAnimationLoop((time) => {
   adaptResolution(performance.now());
 });
 window.__campus = { scene, camera, controls, buildings, flyTo, select, renderer, getRatio: () => ratio }; // handy for debugging in the console
+
+// Opening view: Realistic on (when a token is built in), then fly to the Illini Union.
+if (realistic.available) applyStyle(); else $('realistic').checked = false;
+$('search').value = 'Illini Union';
+$('search').dispatchEvent(new Event('change'));
