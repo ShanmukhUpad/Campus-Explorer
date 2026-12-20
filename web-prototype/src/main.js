@@ -59,11 +59,11 @@ const buildings = buildBuildings(campus);
 const buildingMesh = buildings.userData.merged; // the one mesh that actually draws all buildings
 const edges = buildEdges(buildings); // kept outside `buildings` so clicking and search only see buildings
 const trees = buildTrees(treeData);
-scene.add(buildings, buildingMesh, edges, trees);
+scene.add(buildings, buildingMesh, edges); // stylized trees are built but not shown (removed from the scene)
 
 // Realistic view (Google Photorealistic 3D Tiles), off until switched on.
 const realistic = createRealistic({ loaderEl: $('loading'), renderer, camera, lat: LAT, lon: LON, radius: campus.radius, creditsEl: $('google-credits'),
-  trees: treeData, footprints: campus.buildings.map((b) => b.r[0]) });
+  trees: [], footprints: campus.buildings.map((b) => b.r[0]) });
 scene.add(realistic.group);
 
 // ---------- Lights ----------
@@ -300,7 +300,7 @@ function applyStyle() {
   $('color-by-type').disabled = real;
   realistic.setVisible(real);
   // The photo mesh replaces our own ground, edges and trees; it also has its own baked-in lighting and shadows.
-  // Our stylized trees stay in both views: in Realistic they replace the scan's flattened winter trees.
+  // Trees are off in both views, and the scan's own trees are left as they are (not flattened).
   for (const o of [edges, ...Object.values(ground)]) o.visible = !real && (o.userData.layerOn ?? true);
   look.setAO(!real && $('ao').checked);
   look.setPhotoSeason(real); // seasonal recoloring is for the photo tiles only
