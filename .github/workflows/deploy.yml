@@ -1,0 +1,49 @@
+# Builds web-prototype from main and publishes it to GitHub Pages. Runs on every push to main that touches the
+# site, or by hand from the Actions tab. The built page is never committed: it contains the Cesium token.
+name: Deploy site
+
+on:
+  push:
+    branches: [main]
+    paths: ['web-prototype/**', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: web-prototype
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build
+        env:
+          CESIUM_TOKEN: ${{ secrets.CESIUM_TOKEN }}
+        run: |
+          if [ -z "$CESIUM_TOKEN" ]; then
+            echo "::error::Repository secret CESIUM_TOKEN is not set, so Realistic view would be missing. Not deploying."
+            exit 1
+          fi
+          npm run build
+          test -s dist/index.html && test -s dist/campus_points.bin.gz
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web-prototype/dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

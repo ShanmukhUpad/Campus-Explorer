@@ -3,9 +3,11 @@
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 
-// Cesium ion token for the Realistic view, read from .env (this folder or the project folder).
+// Cesium ion token for the Realistic view: the CESIUM_TOKEN environment variable (GitHub Actions), else .env
+// (this folder or the project folder).
 // It ends up inside dist/index.html, so it MUST be a read-only token limited to the Google 3D Tiles asset.
 function readToken() {
+  if (process.env.CESIUM_TOKEN) return process.env.CESIUM_TOKEN.trim();
   for (const f of ['.env', '../.env']) {
     try {
       const m = readFileSync(f, 'utf8').match(/^\s*cesium_token\s*=\s*["']?([^"'\r\n]+)/im);
@@ -15,7 +17,7 @@ function readToken() {
   return '';
 }
 const token = process.env.NO_TOKEN ? '' : readToken(); // NO_TOKEN=1 builds without it
-if (!token) console.log('No Cesium_Token in .env: Realistic view will be disabled.');
+if (!token) console.log('No CESIUM_TOKEN variable and no Cesium_Token in .env: Realistic view will be disabled.');
 
 const watch = process.argv.includes('--watch');
 const SIDE_FILES = ['campus_points.bin.gz']; // deploy these next to index.html

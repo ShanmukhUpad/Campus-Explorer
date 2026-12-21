@@ -31,15 +31,10 @@ A painted "Storybook" filter styles both views.
    - Reads `Cesium_Token` from the repo-root `.env` (gitignored). `NO_TOKEN=1 npm run build` builds without it.
    - The token is site-restricted to the GitHub Pages domain, so Realistic view only loads on the live site, not locally.
    - Never commit `.env` or `dist/` to `main`.
-2. Deploy = copy `dist/index.html` **and `dist/campus_points.bin.gz`** (the lidar point cloud, loaded on demand) to the root of
-   the orphan **`gh-pages`** branch (until now it held only `index.html` and `.nojekyll`) and push.
-   Example with a worktree:
-   ```
-   git worktree add ../campus-pages gh-pages
-   cp web-prototype/dist/index.html web-prototype/dist/campus_points.bin.gz ../campus-pages/
-   cd ../campus-pages && git add index.html campus_points.bin.gz && git commit -m "Deploy" && git push origin gh-pages
-   ```
-   Pages rebuilds in about a minute (`gh api repos/ShanmukhUpad/Campus-Explorer/pages/builds/latest --jq .status`).
+2. Deploy = push to `main`. `.github/workflows/deploy.yml` builds `web-prototype` and publishes `dist/` to GitHub Pages
+   (it can also be run by hand from the Actions tab). There is no `gh-pages` branch any more.
+   - The Cesium token comes from the repository secret `CESIUM_TOKEN`. If it's missing, the run fails instead of
+     publishing a site without Realistic view. If the token in `.env` changes, update the secret too.
 
 ## Current defaults
 
