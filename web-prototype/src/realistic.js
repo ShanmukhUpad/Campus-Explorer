@@ -113,7 +113,10 @@ export function createRealistic({ renderer, camera, lat, lon, box, creditsEl, tr
   let tiles = null, aligned = false, models = 0, startedAt = 0;
   const status = { state: token ? 'idle' : 'failed', error: token ? '' : 'no-token', progress: 0 }; // state: idle, loading, ready, failed
   const flatten = makeFlattener(trees, footprints);
-  const pending = new Set(); // tiles waiting to be flattened once they're placed in the scene
+  // Tiles waiting to be flattened once they're placed in the scene. Some never are: the library also loads coarser pieces it ends up
+  // not showing. So nothing may wait for this list to become empty, only for the placed ones in it.
+  const pending = new Set();
+  const placed = () => { for (const m of pending) if (m.parent) return true; return false; };
   const group = new THREE.Group();
   // The tiles plugin puts north at +Z and west at +X; our map has north at -Z and east at +X.
   // Half a turn about the vertical axis lines the photo mesh up with the map data (streets, trees, footprints).
@@ -162,7 +165,7 @@ export function createRealistic({ renderer, camera, lat, lon, box, creditsEl, tr
     if (aligned || !tiles) return;
     const hit = ray.intersectObject(tiles.group, true)[0];
     if (!hit || Math.abs(hit.point.y) > 200) return;
-    group.position.y -= hit.point.y;
+    group.position.y -= hit.point.y; group.updateMatrixWorld(); // not every update is followed by a drawn picture, which would do this
     aligned = Math.abs(hit.point.y) < 0.5;
   }
 
@@ -188,7 +191,7 @@ export function createRealistic({ renderer, camera, lat, lon, box, creditsEl, tr
     const elapsed = performance.now() - startedAt;
     // The library's estimate starts at "100%" before it knows how many tiles exist, so cap it by a slow time ramp.
     status.progress = Math.max(status.progress, Math.min(0.97, tiles.loadProgress * 0.95, 0.05 + elapsed / 14000));
-    quiet = !tiles.isLoading && aligned && pending.size === 0 && tiles.root ? quiet + 1 : 0;
+    quiet = !tiles.isLoading && aligned && !placed() && tiles.root ? quiet + 1 : 0;
     if (quiet > 12) { status.state = 'ready'; status.progress = 1; renderer.compile(group, camera, group.parent); }
     else if (elapsed > 40000 && !models) fail('offline');
   }
@@ -198,7 +201,7 @@ export function createRealistic({ renderer, camera, lat, lon, box, creditsEl, tr
   return {
     group, status,
     /** Still fetching or preparing photo tiles, so the picture will change. */
-    get busy() { return !!tiles && status.state !== 'failed' && (tiles.isLoading || pending.size > 0); },
+    get busy() { return !!tiles && status.state !== 'failed' && (tiles.isLoading || placed()); },
     /** Start loading (once). Later calls do nothing, unless the last try failed. */
     load() {
       if (!token || status.state === 'loading' || status.state === 'ready') return;
