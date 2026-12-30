@@ -98,6 +98,7 @@ function buildingPart(b, roof) {
   const made = LANDMARKS[b.n]?.();
   if (made) return made;
   const spec = FACADES[frontKey(b)] ?? (b.k === 'roof' || b.k === 'shelter' ? canopy(b) : null);
+  if (roof && spec?.eave) { const n = roof.rings.reduce((a, b) => a + b, 0); roof = { ...roof, y: roof.y.map((y, i) => (i < n && Math.abs(y - spec.eave) < 3.5 ? spec.eave : y)) }; }
   if (roof && spec?.lift) roof = { ...roof, y: roof.y.map((y, i) => spec.lift(roof.xz[i * 2], y, roof.xz[i * 2 + 1])) };
   const base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
   if (!spec) return base;

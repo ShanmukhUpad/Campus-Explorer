@@ -3,6 +3,7 @@
 For each building in campus.json with a usable lidar height:
   1. Take the building points (class 6) inside its footprint and make a height grid (0.8 m cells, 85th percentile
      per cell, so walls and dormer sides don't pull the roof down). Cells touching the outline are filled from inside.
+     Rows of dormers are taken off first (no_dormers); the app draws them itself where a photo shows them.
   2. Clean the grid with a "piecewise plane" filter: around every cell, look at all the 5 x 5 or 7 x 7 windows that contain it,
      fit a plane to each and keep the prediction of the best-fitting one. Scan noise goes away while ridges, hips,
      domes and steps between wings stay sharp (a Kuwahara filter, but with planes instead of flat averages).
@@ -83,7 +84,67 @@ def ring_points(coords, sample, tol):
     return np.array(out)
 
 
+def no_dormers(p, H, ok, gx, gz, X, Z, h):
+    """Take rows of dormers off the height grid. Their tops line up level, 2 to 3 m above the roof edge, so the plane finder would
+    build a flat deck out of them. Along every wall: find the slope that shows between them, and put the cells they cover on it.
+    Only a real row counts: at least two narrow bumps, with the same slope seen at the roof edge beside them. Returns the grid and the cells changed."""
+    c = np.array(p.simplify(0.4).exterior.coords); rng = np.random.default_rng(1); out = H.copy(); gone = np.zeros(H.shape, bool)
+    for a, b in zip(c[:-1], c[1:]):
+        L = np.hypot(*(b - a))
+        if L < 7: continue
+        u = (b - a) / L; n = np.array([-u[1], u[0]])  # inwards: the outline runs counterclockwise
+        s, w = (X - a[0]) * u[0] + (Z - a[1]) * u[1], (X - a[0]) * n[0] + (Z - a[1]) * n[1]
+        q = (s > 0.5) & (s < L - 0.5) & (w > 0.1) & (w < 4.5) & (h > 3); s, w, y = s[q], w[q], h[q]
+        if len(s) < 60: continue
+        i, j = rng.integers(0, len(s), (2, 1500)); d = w[j] - w[i]; k = np.abs(d) > 1.2; i, j, d = i[k], j[k], d[k]
+        g = (y[j] - y[i]) / d; k = (g > 0.45) & (g < 2.6); g, e = g[k], (y[i] - g * w[i])[k]
+        if not len(g): continue
+        off = y[None] - e[:, None] - g[:, None] * w[None]; hit = np.abs(off) < 0.25
+        m = int((hit.sum(1) - 2.0 * (off < -0.6).sum(1)).argmax()); e, g = e[m], g[m]; off, hit = off[m], hit[m]
+        if hit.mean() < 0.3 or (off < -0.6).mean() > 0.12: continue
+        N = int(L / 0.8); col = np.minimum((s / L * N).astype(int), N - 1); low = w < 2.6
+        up = np.bincount(col[low & (off > 0.6) & (off < 4.5)], minlength=N); on = np.bincount(col[low & hit], minlength=N); bump = up > on
+        lab, cnt = ndimage.label(bump); wide = [(lab == v).sum() * L / N for v in range(1, cnt + 1)]
+        if cnt < 2 or max(wide) > 4.2 or bump.mean() > 0.7 or (on > 0).mean() < 0.5: continue
+        tops = np.array([np.percentile(y[low & (off > 0.6) & np.isin(col, np.nonzero(lab == v)[0])], 60) for v in range(1, cnt + 1)]); top = np.median(tops)
+        if not 1.3 < top - e < 4.5 or (np.abs(tops - top) < 0.45).mean() < 0.7 or (np.abs(tops - top) < 0.45).sum() < 2: continue  # vents and trees differ, dormers don't
+        reach = min((top - e) / g + 0.8, 7)
+        S, W = (gx - a[0]) * u[0] + (gz - a[1]) * u[1], (gx - a[0]) * n[0] + (gz - a[1]) * n[1]; plane = e + g * W
+        cut = ok & (S > 0) & (S < L) & (W < reach) & (H > plane + 0.3) & (H < plane + 4.5)
+        out[cut] = np.minimum(out[cut], plane[cut]); gone |= cut
+    return out, gone
+
+
+def miss(P, Y, tri, x, z, h):
+    """How far the roof passes from each scan point (m); NaN where it doesn't cover one."""
+    a, b, c = P[tri[:, 0]], P[tri[:, 1]], P[tri[:, 2]]; d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+    k = np.abs(d) > 1e-6; a, b, c, d = a[k], b[k], c[k], d[k]; ya, yb, yc = Y[tri[k]].T; x, z = x[:, None], z[:, None]
+    u = ((b[:, 1] - c[:, 1]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (z - c[:, 1])) / d; v = ((c[:, 1] - a[:, 1]) * (x - c[:, 0]) + (a[:, 0] - c[:, 0]) * (z - c[:, 1])) / d
+    y = np.where((u > -1e-6) & (v > -1e-6) & (u + v < 1 + 1e-6), u * ya + v * yb + (1 - u - v) * yc, -np.inf).max(1)
+    return np.where(np.isfinite(y), np.abs(y - h), np.nan)
+
+
+def better(old, new, x, z, h, on):
+    """Does the scan clearly agree more with the new roof, and nowhere much less? Compared as a whole and in squares of 4 m, without the points on the dormers (`on`); with them it may not be worse either."""
+    a, b = miss(*old, x, z, h), miss(*new, x, z, h); m = np.isfinite(a) & np.isfinite(b)
+    if not m.any() or (b[m] < 0.3).mean() < (a[m] < 0.3).mean(): return False
+    m &= ~on; a, b, x, z = a[m], b[m], x[m], z[m]
+    if not len(a) or (b < 0.3).mean() < (a < 0.3).mean() + 0.02 or b.mean() > a.mean() + 0.005: return False
+    c = ((x - x.min()) // 4) * 1000 + (z - z.min()) // 4; d = np.array([np.median(b[c == v]) - np.median(a[c == v]) for v in np.unique(c) if (c == v).sum() >= 8])
+    up, down = (d < -0.3).sum(), (d > 0.3).sum(); return bool(down == 0 or (up > 2 * down and b.mean() < a.mean() - 0.03))
+
+
 def roof(args):
+    """The roof with its rows of dormers taken off, if it has any and the scan agrees better with that."""
+    *args, keep = args; new = shape(args, not keep)
+    if new is None or new[5] is None: return new
+    old = shape(args, False); x, z, h = args[1], args[2], args[3] - args[4]
+    gone, x0, z0 = new[5:]; on = gone[((z - z0) / CELL).astype(int).clip(0, gone.shape[0] - 1), ((x - x0) / CELL).astype(int).clip(0, gone.shape[1] - 1)]
+    k = np.nonzero(h > 2)[0]; k = np.random.default_rng(0).permutation(k)[:12000]; x, z, h, on = x[k], z[k], h[k], on[k]
+    return new if better(old[1:4], new[1:4], x, z, h, on) else old
+
+
+def shape(args, strip):
     r, x, z, h, ground, lx, lz, lh, decks = args
     p = orient(poly(r), 1.0)
     if not p.is_valid or p.is_empty: return None
@@ -108,6 +169,8 @@ def roof(args):
     if pit.any():
         L = L[tuple(ndimage.distance_transform_edt(~(np.isfinite(L) & (L < 4)), return_distances=False, return_indices=True))]
         H = np.where(pit, np.maximum(L, 0.15), H); ok = ok | pit
+    H, gone = no_dormers(p, np.where(ok, H, -9.0), ok, gx, gz, x, z, v) if strip else (H, np.zeros(H.shape, bool))
+    gone = gone if gone.any() else None
     near = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True)
     H = H[tuple(near)]
     H = np.where(ok, ndimage.median_filter(H, 3), H)
@@ -117,7 +180,7 @@ def roof(args):
         m = (gx > a) & (gx < c) & (gz > b) & (gz < d) & ok; H[m] = np.median(H[m]); sx[m] = sz[m] = 0; res[m] = 0
     try: clean = plane_roof(p, H, sx, sz, res, ok, gx, gz, CELL, low, bool(decks))
     except (shapely.errors.GEOSException, ValueError, StopIteration, KeyError): clean = None
-    if clean: return (*clean, 1)
+    if clean: return (*clean, 1, gone, x0, z0)
     def sample(q):
         return ndimage.map_coordinates(H, [(q[:, 1] - z0) / CELL - .5, (q[:, 0] - x0) / CELL - .5], order=1, mode='nearest')
     tol = 0.3 if p.area < 400 else 0.4 if p.area < 3000 else 0.5
@@ -160,7 +223,7 @@ def roof(args):
     tri[area > 0] = tri[area > 0][:, ::-1]  # facing up once z points south
     cover = float(np.abs(area).sum() / 2 / p.area)
     if len(P) > 65000 or cover < 0.9: return None
-    return [len(q) for q in rings], P, Y, tri, 0
+    return [len(q) for q in rings], P, Y, tri, 0, gone, x0, z0
 
 
 def main():
@@ -182,13 +245,13 @@ def main():
         q = np.nonzero(C == 6)[0]; q = q[shapely.contains_xy(p.buffer(0.3), X[q], Z[q])]
         w = np.nonzero((C == 2) | (C == 1))[0]; w = w[shapely.contains_xy(p, X[w], Z[w])]
         jobs.append((b['r'], X[q].astype(float), Z[q].astype(float), H[q].astype(float), float(np.median(H[g])),
-                     *(a[w].astype(float) for a in (X, Z, H)), hints.get(b['n'], []))); who.append(i)
+                     *(a[w].astype(float) for a in (X, Z, H)), hints.get(b['n'], []), b['n'] in hints['keep_bumps'])); who.append(i)
     if len(sys.argv) > 4: import pickle; pickle.dump([(B[i]['n'], j) for i, j in zip(who, jobs)], open(sys.argv[4], 'wb'))  # to try things out on a few
-    head = [0] * len(B); xz, ys, ts = [], [], []; worst = []; made = []
+    head = [0] * len(B); xz, ys, ts = [], [], []; worst = []; made = []; dormers = 0
     with ProcessPoolExecutor() as ex:
         for i, r in zip(who, ex.map(roof, jobs, chunksize=8)):
             if r is None: continue
-            rings, P, Y, tri, clean = r; made.append((clean, B[i]['n'], polys[i].area))
+            rings, P, Y, tri, clean, gone = r[:6]; dormers += gone is not None; made.append((clean, B[i]['n'], polys[i].area))
             head[i] = [*rings, len(P), len(tri)]
             xz.append(np.round((P - B[i]['r'][0][:2]) / S)); ys.append(np.round(Y * 100)); ts.append(tri); worst.append((len(tri), B[i]['n']))
     xz = np.vstack(xz).astype('<i2'); ys = np.concatenate(ys).clip(0, 65535).astype('<u2'); ts = np.vstack(ts).astype('<u2')
@@ -199,6 +262,7 @@ def main():
         f.write(b'ROOF' + struct.pack('<I', len(meta)) + meta + xz.tobytes() + ys.tobytes() + ts.tobytes())
     print(f"{sum(h != 0 for h in head)} roofs shaped, {sum(h == 0 for h in head)} left flat; {len(xz):,} points, "
           f"{len(ts):,} triangles, {os.path.getsize(OUT) / 1024:.0f} KB")
+    print(dormers, 'with rows of dormers taken off')
     print(sum(m[0] for m in made), 'from planes; draped:', [m[1] or '?' for m in sorted(made, key=lambda m: -m[2]) if not m[0]][:60])
     print('most triangles:', sorted(worst, key=lambda w: -w[0])[:6])
 

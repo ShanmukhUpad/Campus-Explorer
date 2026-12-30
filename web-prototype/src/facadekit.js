@@ -20,7 +20,7 @@ export function style(words) {
   let lx = 1, ly = 2, top = 0, frame = 0, trim = 1, glass = 0;
   for (const w of words.split(' ')) {
     const m = w.match(/^(\d)x(\d)$/);
-    if (m) { lx = +m[1]; ly = +m[2]; } else if (w in FRAME) frame = FRAME[w]; else if (w in TOP) top = TOP[w];
+    if (m) { lx = +m[1]; ly = +m[2]; if (lx > 7 || ly > 7) throw new Error(`more than 7 panes: ${w}`); } else if (w in FRAME) frame = FRAME[w]; else if (w in TOP) top = TOP[w];
     else if (w in TRIM) trim = TRIM[w]; else if (w in GLASS) glass = GLASS[w]; else throw new Error(`unknown window word: ${w}`);
   }
   return lx + 8 * ly + 64 * top + 256 * frame + 2048 * trim + 16384 * glass;
@@ -399,7 +399,7 @@ export function dress(spec, base, wallMat, chimneys = [], unused = () => {}) {
     const f = faces.get(w);
     if (w.L < 1.2 || f.hidden) continue;
     if (spec.base) f.belt(0, spec.base[0], 0.12, spec.base[1] ?? 'stone');
-    for (const [y, h, look] of spec.belts ?? []) if (f.eave() > y + h + 0.5) f.belt(y, h, 0.09, look ?? 'smooth');
+    for (const [y, h, look] of (typeof spec.belts === 'function' ? spec.belts(f) : spec.belts) ?? []) if (f.eave() > y + h + 0.5) f.belt(y, h, 0.09, look ?? 'smooth');
     if (spec.cornice) for (const [u0, u1, y0, y1] of w.segs) {
       const [h, out, look] = spec.cornice, a = u0 - w.L / 2, b = u1 - w.L / 2;
       if (u1 - u0 < 0.6 || Math.abs(y1 - y0) > 0.35 * (u1 - u0) || Math.min(y0, y1) < (spec.corniceFrom ?? 4)) continue;

@@ -44,9 +44,14 @@ The aim: move a building, then stand on the sidewalk in front of it. Prompted by
   hedge would go in autumn 2025; it is kept as last photographed.
 - **Windows:** 1,227 on 12 Main Quad buildings plus Foellinger's front are real openings (`carve()` in `facadekit.js`, switch: `DEEP` in `facades.js`). All other
   photo-based windows get depth, reveals and rooms from the shader (`facade.js`), only within about 100 m. Depths are typical, not measured. No windows were added.
-- **Illini Union, Quad front:** redrawn from the user's autumn photo (12 windows a floor, arched doors, three glazed bays) and confirmed by a Daily Illini photo of April 2026. The baked roof had
-  taken the dormers for the roof edge, 3 m too high; `lift` in `facades.js` corrects the south block. The north block still has that error, and other
-  buildings with dormers at the edge may too. The roof was replaced in 2024-2026, so the model shows
+- **Illini Union:** Quad front redrawn from the user's autumn photo (12 windows a floor, arched doors, three glazed bays) and confirmed by a Daily Illini photo of April 2026.
+  Green Street front measured in the user's second photo: camera position solved from chimneys and corners in the scan, so window places are good to
+  roughly 0.3 m (the east end was 0.9 m off and is mirrored from the west). Portico, pediment and bell-shaped cupola roofs are from the same photo. The third arched
+  window of the east pavilion is hidden by a tree and assumed. Sides facing east, west and the courtyard have no photo.
+- **Dormers and roof edges** (`bake_roofs.py`, `no_dormers` and `better`): level dormer tops used to become a flat deck 3 m above the roof edge. They are now taken off
+  where the raw scan then fits better, on 22 buildings (Union, Evans, Lundgren, Madigan, Theta Chi, Delta Chi ...). Mumford, Gregory, Kinley, McKinley and Noyes keep
+  their old roofs, because the new ones were worse in places. `eave` in `facades.js` sets one edge height all round (Union: 14.15 m).
+- **Union roof:** The roof was replaced in 2024-2026, so the model shows
   the new red-brown clay tile (paint 8), sampled from the University's photos of the works. The grey of the September 2025 aerial photo is underlayment.
   No photo of the finished roof turned up yet; the old brown is paint 5.
 - **Stadium** (`venues.js`): field, benches, decks, press box and the 2026 video board. The horseshoe is at the south. The real field lies 5.3 m below street
