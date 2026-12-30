@@ -374,7 +374,12 @@ function pan(x0, y0, x1, y1) {
   const a = editor.level(x0, y0), b = editor.level(x1, y1);
   if (!a || !b) return;
   const d = a.sub(b).clampLength(0, camera.position.distanceTo(controls.target)); d.y = 0;
-  camera.position.add(d); controls.target.add(d); flight.on = false;
+  camera.position.add(d); controls.target.add(d); flight.on = false; stayOnTable();
+}
+/** Keeps the point you look at on the model, so that no way of moving can lose the campus. */
+function stayOnTable() {
+  const [x0, z0, x1, z1] = campus.box, t = controls.target, dx = THREE.MathUtils.clamp(t.x, x0, x1) - t.x, dz = THREE.MathUtils.clamp(t.z, z0, z1) - t.z;
+  if (dx || dz) { t.x += dx; t.z += dz; camera.position.x += dx; camera.position.z += dz; }
 }
 const mouse = createPointer({ dom: renderer.domElement, controls, grab: editor.grab, click, pan, onHold: (on) => { document.body.classList.toggle('holding', on); } });
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') mouse.cancel(); });
@@ -632,7 +637,7 @@ renderer.setAnimationLoop((time) => {
   updateKeys(dt);
   stepFlight(dt);
   sky.position.copy(camera.position); // keep the sky centred on the viewer
-  controls.update();
+  controls.update(); stayOnTable();
   editor.tick(dt); streets.tick();
   remotes.tick(dt);
   fitNearPlane();

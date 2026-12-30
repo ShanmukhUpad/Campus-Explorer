@@ -1,4 +1,4 @@
-// The webcam and the hand finder. The picture is never shown, stored or sent anywhere.
+// The webcam, the hand finder and the eye finder. The picture is never shown, stored or sent anywhere.
 
 const BASE = 'hands';
 const WHY = {
@@ -8,22 +8,25 @@ const WHY = {
 
 export function createHands({ onFrame, onState }) {
   const video = document.createElement('video'); video.muted = true; video.playsInline = true;
-  let worker = null, ready = null, stream = null, busy = false, on = false, run = 0;
+  let worker = null, ready = null, stream = null, busy = false, on = false, run = 0, eyes = null; const face = { worker: null, busy: true, at: 0 };
+  const EVERY = 50; // ms between two looks at the face: the head moves slowly
   const stats = { took: 0, fps: 0, at: 0 };
 
+  function begin(find, got) {
+    return new Promise((ok, fail) => {
+      const w = new Worker(new URL(`${BASE}/worker.js`, document.baseURI), { type: 'module' });
+      w.onerror = (e) => { w.terminate(); fail(new Error(e.message || 'The hand finder could not start.')); };
+      w.onmessage = ({ data }) => { if (data.ready) ok(w); else if (data.error) { w.terminate(); fail(new Error(data.error)); } else got(data); };
+      w.postMessage({ start: new URL(BASE, document.baseURI).href, find });
+    });
+  }
   function load() {
-    return ready ??= new Promise((ok, fail) => {
-      worker = new Worker(new URL(`${BASE}/worker.js`, document.baseURI), { type: 'module' });
-      worker.onerror = (e) => fail(new Error(e.message || 'The hand finder could not start.'));
-      worker.onmessage = ({ data }) => {
-        if (data.ready) return ok();
-        if (data.error) return fail(new Error(data.error));
-        busy = false; if (!on) return;
-        stats.took += ((data.took ?? 0) - stats.took) * 0.1; if (stats.at) stats.fps += (1000 / Math.max(1, data.t - stats.at) - stats.fps) * 0.1; stats.at = data.t;
-        onFrame(data.t / 1000, data.hands, data.aspect);
-      };
-      worker.postMessage({ start: new URL(BASE, document.baseURI).href });
-    }).catch((e) => { worker?.terminate(); worker = null; ready = null; throw e; });
+    if (!face.worker) begin('eyes', (data) => { face.busy = false; if (data.eyes) eyes = data.eyes; }).then((w) => { face.worker = w; face.busy = false; }, () => { /* pointing works without, only less exactly */ });
+    return ready ??= begin('hands', (data) => {
+      busy = false; if (!on) return;
+      stats.took += ((data.took ?? 0) - stats.took) * 0.1; if (stats.at) stats.fps += (1000 / Math.max(1, data.t - stats.at) - stats.fps) * 0.1; stats.at = data.t;
+      const e = eyes; eyes = null; onFrame(data.t / 1000, data.hands, data.aspect, e);
+    }).then((w) => { worker = w; }, (e) => { ready = null; throw e; });
   }
   const next = (f) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback((now) => f(now)) : requestAnimationFrame(f));
   function pump(id) {
@@ -32,6 +35,7 @@ export function createHands({ onFrame, onState }) {
       if (!busy && !document.hidden && video.videoWidth) {
         busy = true;
         try { const picture = await createImageBitmap(video); worker.postMessage({ picture, t: now }, [picture]); } catch { busy = false; }
+        if (face.worker && !face.busy && now - face.at > EVERY) { face.busy = true; face.at = now; try { const picture = await createImageBitmap(video, { resizeWidth: 480, resizeHeight: Math.round((480 * video.videoHeight) / video.videoWidth) }); face.worker.postMessage({ picture, t: now }, [picture]); } catch { face.busy = false; } }
       }
       pump(id);
     });
@@ -43,7 +47,7 @@ export function createHands({ onFrame, onState }) {
       if (!navigator.mediaDevices?.getUserMedia) { onState('off', 'This browser has no camera access here. It needs a secure (https) page.'); return false; }
       onState('starting', 'Starting the camera…');
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, min: 15 }, ...(camera ? { deviceId: { exact: camera } } : { facingMode: 'user' }) } });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 960 }, resizeMode: { ideal: 'none' },  frameRate: { ideal: 60, min: 15 }, ...(camera ? { deviceId: { exact: camera } } : { facingMode: 'user' }) } });
         if (id !== run) { stream.getTracks().forEach((t) => t.stop()); return false; }
         stream.getVideoTracks()[0].addEventListener('ended', () => { if (id === run) { api.stop(); onState('off', 'The camera was unplugged.'); } });
         video.srcObject = stream; await video.play();

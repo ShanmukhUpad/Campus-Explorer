@@ -23,7 +23,7 @@ if (!token) console.log('No CESIUM_TOKEN variable and no Cesium_Token in .env: R
 const watch = process.argv.includes('--watch');
 // Files that sit next to index.html and are only fetched when needed: { name in dist: where it comes from }.
 const WASM = 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal';
-const SIDE_FILES = { 'campus_points.bin.gz': 'data/campus_points.bin.gz', 'hands/hand_landmarker.task': 'data/hand_landmarker.task', 'hands/vision_wasm_module_internal.js': `${WASM}.js`, 'hands/vision_wasm_module_internal.wasm': `${WASM}.wasm`, 'hands/worker.js': null };
+const SIDE_FILES = { 'campus_points.bin.gz': 'data/campus_points.bin.gz', 'hands/hand_landmarker.task': 'data/hand_landmarker.task', 'hands/face_finder.tflite': 'data/face_finder.tflite', 'hands/vision_wasm_module_internal.js': `${WASM}.js`, 'hands/vision_wasm_module_internal.wasm': `${WASM}.wasm`, 'hands/worker.js': null };
 const TYPES = { js: 'text/javascript', wasm: 'application/wasm' };
 
 const inline = {

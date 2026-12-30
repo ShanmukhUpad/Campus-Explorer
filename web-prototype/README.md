@@ -17,7 +17,8 @@ inside it), so it works offline with no server. The one exception is the lidar p
   intersections work the same way, with lanes to drag on the card. "Today / Plan" switches back and forth, "Impact" compares them: floor space,
   street space, sun on the ground, city limits. A plan is saved in the browser and shared as a link, a file, GeoJSON or a picture.
 - **Hands and Wii Remote:** the hand button turns on hand control (webcam; the picture is never shown and never leaves the browser) or connects a Wii
-  Remote (Chrome or Edge; a sensor bar makes it a true pointer). Both move a pointer that does what the mouse does. "Practice" measures how well it works.
+  Remote (Chrome or Edge; a sensor bar makes it a true pointer). Both move a pointer that does what the mouse does. With hands, the pointer sits where your fingertip covers the screen; a 20-second setup
+  (point at nine dots, pinch twice) makes that exact for your camera, screen and hand. Keep the hand about a forearm from the screen: closer, the camera can't see it. "Practice" measures how well it works.
 - **Find a building:** type a name and the camera flies there.
 - **Shadow study:** a time slider and date picker move the sun to the correct position for Champaign. "June 21" jumps to the longest day.
 - **Measure:** click two points to get the straight-line distance, distance along the ground and height difference.
@@ -46,7 +47,8 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | `src/plan/streets.js`, `streetgeo.js`, `streetcard.js`, `geom.js` | Streets and intersections: their shapes, dragging them, and the card with the lanes. |
 | `src/plan/impact.js`, `impactcard.js`, `share.js` | Today against the plan (numbers, checks, hours of sun), and passing a plan on. |
 | `src/input/pointer.js`, `cursor.js`, `remotes.js` | One pointer for mouse, touch, hands and the Wii Remote, so all of them can do the same things. |
-| `src/input/hands.js`, `hands_worker.js`, `gestures.js`, `filter.js` | Hand control: MediaPipe finds the hands in a background worker, `gestures.js` turns 21 points per hand into a pointer and gestures, a One Euro filter keeps it steady. |
+| `src/input/hands.js`, `hands_worker.js`, `gestures.js`, `filter.js` | Hand control: MediaPipe finds the hands and the eyes in two background workers, `gestures.js` turns 21 points per hand into a pointer and gestures, a One Euro filter keeps it steady. |
+| `src/input/fingeraim.js`, `handsetup.js` | Where a fingertip points: the line from the eyes through the fingertip to the screen. The setup works out what can't be known beforehand (lens, camera tilt, screen and hand size) by least squares. |
 | `src/input/wiimote.js`, `practice.js` | The Wii Remote over WebHID (infrared, motion or tilt), and the one-minute practice. |
 | `src/sun.js` | NOAA's solar position formula: date + time + location gives the sun's compass direction and height. Also a short version of the lunar formulas for the moon (good to about a degree). |
 | `src/main.js` | The scene: camera, mouse controls (OrbitControls), lights, shadows, and the UI. Clicking uses a **raycaster**, which fires a ray from the camera through the mouse position and returns the first building it hits. |
@@ -102,7 +104,7 @@ Building fronts: drawn by eye from photos on Wikimedia Commons, in the Universit
 each is credited in `data/facade_photos.json` and on the building's info card.
 
 Streets: OpenStreetMap; street outlines and zoning: City of Champaign GIS open data; traffic counts: Illinois Department of Transportation.
-Hand tracking: MediaPipe Hand Landmarker (`@mediapipe/tasks-vision`, Apache 2.0), served from our own site.
+Hand and eye finding: MediaPipe Hand Landmarker and BlazeFace short-range face detector (`@mediapipe/tasks-vision`, Apache 2.0), served from our own site.
 316 Healey: outline from the 2025 aerial photo, height worked out from its floors.
 
 Roof shapes and trees: USGS 3DEP lidar (April 2019, public domain). Roof colors and lawns: USGS/USDA NAIP aerial photo

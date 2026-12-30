@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
           npm run build
-          test -s dist/index.html && test -s dist/campus_points.bin.gz && test -s dist/hands/worker.js && test -s dist/hands/hand_landmarker.task
+          test -s dist/index.html && test -s dist/campus_points.bin.gz && test -s dist/hands/worker.js && test -s dist/hands/hand_landmarker.task && test -s dist/hands/face_finder.tflite
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web-prototype/dist

@@ -6,6 +6,7 @@ import { createGestures } from './gestures.js';
 import { createWiimote, BUTTON } from './wiimote.js';
 import { createCursor } from './cursor.js';
 import { createPractice } from './practice.js';
+import { createHandSetup } from './handsetup.js';
 
 const $ = (id) => document.getElementById(id);
 const DOING = { none: 'Show a hand', open: 'Open hand: moves the map', point: 'Pointing', grip: 'Holding', 'both-open': 'Two hands: zoom and turn', 'both-grip': 'Two hands: twist and stretch' };
@@ -17,10 +18,12 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
   const badge = (text, ok) => { $('hand-badge').hidden = !text; $('hand-badge').textContent = text; $('hand-badge').classList.toggle('off', !ok); };
 
   // ---- Hands ----
-  function frame(t, list, aspect) {
-    const g = rules.update(t, list, aspect); hand = g; push = g.push;
+  function frame(t, list, aspect, eyes) {
+    setup.check(); const g = rules.update(t, list, aspect, eyes); hand = g;
+    if (setup.on) { push = null; if (cursor.src === 'hand') cursor.hide(); wasIn = false; setup.feed(t); return; }
+    push = g.push;
     if (g.hands) { if (!wasIn) cursor.show('hand'); wasIn = true; } else if (!cursor.down && wasIn && !rules.tracks.length) { wasIn = false; cursor.hide(); }
-    badge(g.hands ? DOING[g.mode] : DOING.none, g.hands > 0);
+    badge(!g.hands ? DOING.none : g.unseen ? 'Fingertip out of the camera\u2019s view: move your hand back' : DOING[g.mode], g.hands > 0 && !g.unseen);
     if (cursor.src !== 'hand') return;
     const [x, y] = px(g);
     if (g.release) cursor.release();
@@ -42,8 +45,13 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
   }
   const hands = createHands({ onFrame: frame, onState(state, text) {
     const on = state !== 'off'; $('hand-on').checked = on; $('hand-note').textContent = text; $('hand-note').classList.toggle('bad', !on && !!text); lamp();
-    if (state === 'on') { badge(DOING.none, false); listCameras(); } else { badge('', false); if (cursor.src === 'hand') cursor.hide(); wasIn = false; push = null; }
+    if (state === 'on') { badge(DOING.none, false); listCameras(); if (setup.recall()) tellSetup(); else setup.start(); } else { badge('', false); if (cursor.src === 'hand') cursor.hide(); wasIn = false; push = null; setup.stop(); }
   } });
+  const setup = createHandSetup({ rules, camera: () => hands.camera, onDone(got, why) { tellSetup(why); } });
+  function tellSetup(why) {
+    const r = setup.result; $('hand-fit').textContent = why ?? (r ? `Set up: the pointer lands about ${Math.round(r.off)} pixels from your fingertip.` : 'Not set up yet, so the pointer is only roughly at your finger.'); $('hand-fit').classList.toggle('bad', !!why || !r);
+  }
+  $('hand-setup').addEventListener('click', async () => { if (!hands.on && !(await startHands())) return; setup.start(); });
   async function listCameras() {
     const l = await hands.cameras(), s = $('hand-camera'); s.replaceChildren(...l.map((c) => new Option(c.name, c.id))); s.value = hands.camera; $('hand-camera-row').hidden = l.length < 2;
   }
@@ -51,10 +59,10 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
   async function startHands(id) {
     const want = id ?? saved(); let ok = await hands.start(want); if (!ok && want && !id) ok = await hands.start(''); // the camera from last time may be gone
     if (ok) try { localStorage.setItem('campus-camera', hands.camera); } catch { /* private window */ }
+    return ok;
   }
   $('hand-on').addEventListener('change', (e) => (e.target.checked ? startHands() : hands.stop()));
   $('hand-camera').addEventListener('change', (e) => startHands(e.target.value));
-  $('hand-reach').addEventListener('input', (e) => { rules.cfg.reach = 6 - +e.target.value; });
 
   // ---- Wii Remote ----
   let was = 0, buttons = 0, roll0 = 0, turned = false, drag = null, clash = false, lifted = false, wasOn = false;
@@ -94,7 +102,7 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
   $('practice').addEventListener('click', () => practice.start());
 
   return {
-    cursor, rules, hands, wii, practice, frame, report,
+    cursor, rules, hands, wii, practice, setup, frame, report,
     get last() { return hand; },
     tick(dt) {
       cursor.tick(dt);

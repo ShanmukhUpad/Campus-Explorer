@@ -25,7 +25,14 @@ Read this first; older sections below describe the 1 km circle (1,072 buildings)
 - **Selection** is an orange line around the building (`outline.js`), no longer an orange fill.
 - **Planning tool** (`src/plan/`), **hands and Wii Remote** (`src/input/`): see the README table. Rules: a building that changes height or footprint becomes a
   plain "proposal" block; no traffic forecast; Urbana says "zoning not checked"; photo and point views always show today. No AR and no webcam picture.
-  Hand control was tested with made-up movements and a photo of a hand, the Wii Remote with sample reports: neither with the real thing yet.
+  Hand control was tested with made-up movements and photos of hands, the Wii Remote with sample reports: neither with the real thing yet.
+- **Hand pointer (reworked 2026-12-30).** It used to add up hand movements like a mouse, so it was never where the finger was. Now it is
+  absolute: eyes, fingertip, screen (`fingeraim.js`), after a short setup stored per camera and screen (`campus-hands` in the browser). In
+  `check_input.mjs` a made-up person is 9 to 15 px off (about 3 mm) while moving the head; without a visible face about 110 px. In the browser, a
+  photo of a real hand moved to test spots was 0 to 10 px off. The user tried it: better, not perfect yet (no details given).
+  "Pointing" is now the default and only a flat open hand pans, because a finger aimed at the camera used to be read as a fist.
+- The point looked at can't leave the model any more (`stayOnTable` in `main.js`): pointing past the edge once flew the view off into the sky.
+- MediaPipe's loader file works once per address, so every finder needs its own (`?1`, `?2` in `hands_worker.js`).
 - **Floors** for University buildings in the new area: the list of the old area is used, because the Facilities & Services server gave no answer on
   2026-12-30. Rerun `fetch_uiuc_floors.py`, then `enrich_buildings.py`, when it is back.
 - **Speed**: the frame draws about a third more triangles than the live version. Timings on that day were spoilt by other programs using the

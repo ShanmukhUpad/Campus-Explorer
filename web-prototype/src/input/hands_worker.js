@@ -1,31 +1,36 @@
-// Finds hands in camera pictures, in the background so the 3D view stays smooth. Built into dist/hands/ by build.mjs and only
-// loaded when hand control is switched on. Pictures come in, 21 points per hand go out, nothing is kept.
+// Finds hands, or eyes, in camera pictures, in the background so the 3D view stays smooth. Built into dist/hands/ by build.mjs and only
+// loaded when hand control is switched on. hands.js starts it twice, once for each, so that looking for the face never holds up
+// the hands. Pictures come in, 21 points per hand or two per face go out, nothing is kept.
 
 import './own_site_only.js';
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import { FaceDetector, FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 
-let finder = null, last = 0, how = null;
-async function start(base, delegate) {
-  how = [base, delegate]; last = 0;
+let finder = null, last = 0, how = null, loads = 0;
+async function start(base, find) {
+  how = [base, find];
   const files = await FilesetResolver.forVisionTasks(base, true); // the module build: workers of this kind cannot load the other one
-  finder = await HandLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: `${base}/hand_landmarker.task`, delegate },
-    runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.6,
-  });
+  files.wasmLoaderPath += `?${++loads}`; // the loader does its work only the first time an address is loaded, and this may be a restart
+  const options = (file) => ({ baseOptions: { modelAssetPath: `${base}/${file}`, delegate: 'CPU' }, runningMode: 'VIDEO' }); // the graphics chip is busy with the campus: there it takes three times as long
+  finder = find === 'eyes' ? await FaceDetector.createFromOptions(files, { ...options('face_finder.tflite'), minDetectionConfidence: 0.5 })
+    : await HandLandmarker.createFromOptions(files, { ...options('hand_landmarker.task'), numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.6 });
 }
+/** The eyes of the nearest face: the person's right one, then the left. */
+const eyesOf = (r) => (r.detections.length ? r.detections.reduce((a, b) => (b.boundingBox.width > a.boundingBox.width ? b : a)).keypoints.slice(0, 2).map((p) => ({ x: p.x, y: p.y })) : null);
+const handsOf = (r) => r.landmarks.map((lm, i) => ({ lm, world: r.worldLandmarks[i], side: r.handedness[i]?.[0]?.categoryName }));
+
 self.onmessage = async ({ data }) => {
   if (data.start) {
-    try { await start(data.start, data.delegate ?? 'CPU'); self.postMessage({ ready: true }); } catch (e) { self.postMessage({ error: e.message || String(e) }); }
+    try { await start(data.start, data.find); self.postMessage({ ready: true }); } catch (e) { self.postMessage({ error: e.message || String(e) }); }
     return;
   }
-  const { picture, t } = data, t0 = performance.now();
+  const { picture, t } = data, t0 = performance.now(), eyes = how?.[1] === 'eyes';
   try {
     if (!finder) throw new Error('restarting');
     last = Math.max(last + 1, Math.round(t) || 0); // must always grow
     const r = finder.detectForVideo(picture, last);
-    self.postMessage({ t, took: performance.now() - t0, aspect: picture.width / picture.height, hands: r.landmarks.map((lm, i) => ({ lm, world: r.worldLandmarks[i], side: r.handedness[i]?.[0]?.categoryName })) });
+    self.postMessage({ t, took: performance.now() - t0, aspect: picture.width / picture.height, ...(eyes ? { eyes: eyesOf(r) } : { hands: handsOf(r) }) });
   } catch (e) {
-    self.postMessage({ t, hands: [], aspect: 16 / 9, problem: e.message || String(e) });
+    self.postMessage({ t, hands: [], eyes: null, aspect: 16 / 9, problem: e.message || String(e) });
     if (finder) { const old = finder; finder = null; try { old.close(); } catch {} start(...how).catch((x) => self.postMessage({ error: x.message || String(x) })); } // one bad picture stops the finder for good: begin again
   }
   picture.close();

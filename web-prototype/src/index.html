@@ -184,6 +184,9 @@
   #pop-remote dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 0; font-size: 12px; } #pop-remote dt { font-weight: 600; } #pop-remote dd { margin: 0; color: var(--muted); }
   #practice-box { position: fixed; inset: 0; z-index: 50; background: rgba(13, 24, 48, .72); }
   .practice-head { top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; } .practice-end { left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 340px; } .practice-end table { width: 100%; margin-bottom: 12px; } .practice-end td { padding: 3px 0; } .practice-end td + td { text-align: right; font-weight: 600; }
+  .setup .practice-head { width: min(560px, 80vw); justify-content: space-between; top: auto; bottom: 34%; } .setup .practice-head p { margin: 4px 0 0; } .setup .practice-head p.bad { color: #ffb48a; }
+  .setup-dot { position: absolute; width: 80px; height: 80px; margin: -40px 0 0 -40px; transition: left .3s, top .3s; background: radial-gradient(#fff 0 7px, var(--accent) 8px 15px, transparent 16px); }
+  .setup-dot circle { fill: none; stroke: rgba(255,255,255,.25); stroke-width: 6; } .setup-dot .k { stroke: #58c26d; stroke-dasharray: 1; stroke-dashoffset: 1; transform: rotate(-90deg); transform-origin: center; }
   .practice-dot, .practice-block, .practice-ring { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; } .practice-dot { background: radial-gradient(#fff 0 5px, var(--accent) 6px); cursor: pointer; } .practice-block { background: var(--accent); border-radius: 8px; cursor: grab; } .practice-ring { width: 84px; height: 84px; margin: -42px 0 0 -42px; border: 3px dashed #fff; }
   body.grabby canvas { cursor: grab; } body.holding, body.holding canvas { cursor: grabbing !important; } body.placing canvas { cursor: crosshair; }
 </style>
@@ -246,12 +249,13 @@
     <label class="chk"><input type="checkbox" id="hand-on" autocomplete="off">Hand control</label>
     <p class="muted note" id="hand-note" role="status"></p>
     <div class="field" id="hand-camera-row" hidden><span>Camera</span><select id="hand-camera" aria-label="Camera"></select></div>
-    <div class="field"><span>Hand movement needed</span><input type="range" id="hand-reach" min="1.6" max="4.4" step="0.2" value="2.6" aria-label="Pointer speed" title="Right: small movements cross the screen"></div>
-    <p class="muted" style="margin:4px 0 0">The camera picture is not shown, saved or sent anywhere.</p>
+    <div class="btns"><button id="hand-setup">Set up pointing (20 seconds)</button></div>
+    <p class="muted note" id="hand-fit" role="status"></p>
+    <p class="muted" style="margin:4px 0 0">The camera is only used to find your hands and eyes. The picture is not shown, saved or sent anywhere.</p>
     <details><summary>Gestures</summary><dl>
-      <dt>Point</dt><dd>moves the pointer; past the edge of the screen moves the map</dd>
+      <dt>Point</dt><dd>puts the pointer under your fingertip; just past the edge of the screen moves the map</dd>
       <dt>Pinch or fist</dt><dd>presses. On a building: hold and drag it. On the ground: drags the map</dd>
-      <dt>Open hand</dt><dd>moves the map</dd>
+      <dt>Flat open hand</dt><dd>moves the map</dd>
       <dt>Other hand</dt><dd>close it to zoom in, open it to zoom out, while you point</dd>
       <dt>Two open hands</dt><dd>apart or together zooms, sideways turns the view</dd>
       <dt>Two fists</dt><dd>on a building: twist to turn it, spread to stretch it</dd></dl></details>
