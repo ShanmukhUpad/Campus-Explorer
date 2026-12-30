@@ -12,7 +12,7 @@ materials, a walnut table). An optional Realistic view streams Google Photoreali
 - Repo: https://github.com/ShanmukhUpad/Campus-Explorer (local folder is still named `Campus-XR-Planning-Table`)
 - Linked from the CV resume and the portfolio site's Projects section (image: `Personal_Website/public/projects/campus-explorer.webp`)
 
-## Newest work (2026-12-30, not committed yet)
+## Newest work (2026-12-30, live since commit 005c14d)
 
 Read this first; older sections below describe the 1 km circle (1,072 buildings) that this replaced.
 - **Rectangle instead of a circle.** Edges are in `web-prototype/tools/area.py` (x -1650..700, z -1000..2630 m). 1,814 mapped buildings plus 316 Healey.
@@ -21,7 +21,7 @@ Read this first; older sections below describe the 1 km circle (1,072 buildings)
 - **Fronts** for ARC, FAR, PAR, Six Pack, the stadium, State Farm Center, round barns, Research Park, downtown: `southfacades.js`, `venues.js`. 276 in all.
   A front can be filed under `@x,z` (rounded first corner of the outline) when a building has no name of its own.
   About 139 named buildings are still plain because no usable photo turned up (Vet Med Basic Sciences, Atkins Tennis Center, Oak Street Library, ...).
-- **316 Healey** (`newbuildings.js`) is new. The user wanted it to replace two houses; 505 and 507 South Fourth still stand in the 2025 aerial photo, so they were kept.
+- **316 Healey** (`newbuildings.js`) is new. The user wanted it to replace two houses; 505 and 507 South Fourth still stand in the 2025 aerial photo, and the user agreed to keep them.
 - **Selection** is an orange line around the building (`outline.js`), no longer an orange fill.
 - **Planning tool** (`src/plan/`), **hands and Wii Remote** (`src/input/`): see the README table. Rules: a building that changes height or footprint becomes a
   plain "proposal" block; no traffic forecast; Urbana says "zoning not checked"; photo and point views always show today. No AR and no webcam picture.
