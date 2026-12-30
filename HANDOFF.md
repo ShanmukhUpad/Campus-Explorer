@@ -51,9 +51,8 @@ The aim: move a building, then stand on the sidewalk in front of it. Prompted by
 - **Dormers and roof edges** (`bake_roofs.py`, `no_dormers` and `better`): level dormer tops used to become a flat deck 3 m above the roof edge. They are now taken off
   where the raw scan then fits better, on 22 buildings (Union, Evans, Lundgren, Madigan, Theta Chi, Delta Chi ...). Mumford, Gregory, Kinley, McKinley and Noyes keep
   their old roofs, because the new ones were worse in places. `eave` in `facades.js` sets one edge height all round (Union: 14.15 m).
-- **Union roof:** The roof was replaced in 2024-2026, so the model shows
-  the new red-brown clay tile (paint 8), sampled from the University's photos of the works. The grey of the September 2025 aerial photo is underlayment.
-  No photo of the finished roof turned up yet; the old brown is paint 5.
+- **Union roof:** warm grey (paint 8, `uniontile`), as the user asked, matched to the user's Green Street photo. University photos of the 2024-2026 roof works show
+  redder clay tile being laid (0x985241); no photo of the finished roof turned up. Don't change the grey without asking.
 - **Stadium** (`venues.js`): field, benches, decks, press box and the 2026 video board. The horseshoe is at the south. The real field lies 5.3 m below street
   level; our ground is flat, so the lower rows are squeezed to 72% of their height.
 - **Bus routes** (`buses.js`, `plan/busgeo.js`, `tools/bake_buses.py`): 18 lines and 225 stops from OpenStreetMap, off at first. The transit agency's own file is not used:

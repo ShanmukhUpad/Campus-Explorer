@@ -39,7 +39,7 @@ export const FACADES = {
   ...HOUSES, // fraternities and sororities, small campus buildings, more apartments and shops
   ...MORE, // engineering campus, Davenport, Krannert Center, residence halls, churches
   // ---------- Main Quad ----------
-  // Roof: the red-brown clay tile laid from 2024 to 2026, sampled from the University's own photos of the works. Before that it was a darker brown (paint 5).
+  // Roof: warm grey, sampled from the user's photo of the Green Street front. (Photos of the 2024-2026 roof works show redder tile, 0x985241; the user wants the grey.)
   // `eave`: the scan has the roof edge at 14.15 m all round. The south block stands on a terrace 0.83 m above the ground the scan counted from (`lift`).
   'Illini Union': { wall: 'brick', roof: [0, 8], eave: 14.15, lift: (x, y, z) => (z < -206 || y < 10 ? y : y - 0.83), cornice: [0.9, 0.5, 'white'], belts: (f) => (f.z0 < -206 ? [[5.65, 0.36]] : [[4.82, 0.36]]), chimneys: 'brick', faces: {
     'N#5': (f) => { // the portico: pairs of columns carrying a balcony
@@ -59,13 +59,13 @@ export const FACADES = {
       }
       f.rail(-10.5, 10.5, 5.25, 0.7).box(-10.6, 10.6, 4.95, 5.25, 0, 0.85, 'white'); // the balcony and its brackets
       for (const u of [-10, -8.05, -6.4, -4.44, -2.8, -0.83, 0.83, 2.8, 4.44, 6.4, 8.05, 10]) f.box(u - 0.14, u + 0.14, 4.7, 4.95, 0, 0.6, 'white');
-      f.dormers(at, 0.45, 1.1, 1.7, '4x5 white round', { roof: 'claytile', pediment: 'white', back: 0.3 });
+      f.dormers(at, 0.45, 1.1, 1.7, '4x5 white round', { roof: 'uniontile', pediment: 'white', back: 0.3 });
     },
-    'S>15': (f) => { f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key', { n: 5 }).row(6.1, 2.4, 1.25, 3.5, '3x4 white key', { n: 5 }).row(10.3, 1.8, 1.25, 3.5, '3x4 white key', { n: 3 }).win(-7, 10.4, 1.3, 1.3, '3x3 white round surround').win(7, 10.4, 1.3, 1.3, '3x3 white round surround').dormers(span(3, 4.2), 0.7, 1.1, 1.5, '3x4 white round', { roof: 'claytile' }); },
+    'S>15': (f) => { f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key', { n: 5 }).row(6.1, 2.4, 1.25, 3.5, '3x4 white key', { n: 5 }).row(10.3, 1.8, 1.25, 3.5, '3x4 white key', { n: 3 }).win(-7, 10.4, 1.3, 1.3, '3x3 white round surround').win(7, 10.4, 1.3, 1.3, '3x3 white round surround').dormers(span(3, 4.2), 0.7, 1.1, 1.5, '3x4 white round', { roof: 'uniontile' }); },
     'N>15': (f) => { // facing Green Street, measured in a photo from across the street
-      const x = f.x0 + (f.rx * f.L) / 2, key = (u, y0, y1) => f.box(u - 0.13, u + 0.13, y0, y1, 0, 0.05, 'smooth'), roof = (at) => f.dormers(at, 0.45, 0.95, 1.8, '4x5 white round', { roof: 'claytile', pediment: 'white', back: 0.3 });
+      const x = f.x0 + (f.rx * f.L) / 2, key = (u, y0, y1) => f.box(u - 0.13, u + 0.13, y0, y1, 0, 0.05, 'smooth'), roof = (at) => f.dormers(at, 0.45, 0.95, 1.8, '4x5 white round', { roof: 'uniontile', pediment: 'white', back: 0.3 });
       const three = (u) => { f.win(u, 1.8, 1.2, 2.9, '4x7 white surround').win(u, 6.65, 1.2, 2.6, '4x6 white surround').win(u, 11.08, 1.2, 1.65, '4x4 white surround'); key(u, 4.93, 5.65); key(u, 12.95, 13.3); };
-      if (f.z0 > -206) { f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key').row(6.1, 2.4, 1.25, 3.5, '3x4 white key').row(10.3, 1.8, 1.25, 3.5, '3x4 white key').dormers(span(4, 4), 0.8, 1.1, 1.5, '3x4 white round', { roof: 'claytile' }); return; } // the south block's back: no photo of it, sizes as on the other sides
+      if (f.z0 > -206) { f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key').row(6.1, 2.4, 1.25, 3.5, '3x4 white key').row(10.3, 1.8, 1.25, 3.5, '3x4 white key').dormers(span(4, 4), 0.8, 1.1, 1.5, '3x4 white round', { roof: 'uniontile' }); return; } // the south block's back: no photo of it, sizes as on the other sides
       if (x > 25) { // east pavilion: three tall arched windows over white panels
         f.box(-f.L / 2, f.L / 2, 0, 0.5, 0, 0.08, 'stone');
         for (const u of [-4.76, 0, 4.76]) { f.win(u, 1.45, 1.2, 2.95, '4x7 white surround').win(u, 7.05, 1.9, 4.42, '5x7 white round surround').box(u - 1.12, u + 1.12, 6.01, 6.86, 0, 0.06, 'white'); key(u, 4.62, 5.65); }
@@ -90,7 +90,7 @@ export const FACADES = {
       const q = (w, y0, y1, look) => k.add(box(w, y1 - y0, w).translate(x, y + (y0 + y1) / 2, z), look), t = (r0, r1, y0, y1, look) => k.add(tube(r0, r1, y1 - y0, 8).translate(x, y + (y0 + y1) / 2, z), look);
       q(3.75, 0, 3.6, 'white'); q(4.25, 3.6, 4.1, 'white'); if (open) { t(1.72, 1.72, 7.05, 8.2, 'white'); t(0.5, 0.22, 5.7, 6.5, 'iron'); t(0.05, 0.05, 6.5, 7.1, 'iron'); } else t(1.52, 1.48, 4.1, 8.2, 'white'); // the north one is open and has a bell
       t(2.05, 2.15, 8.2, 8.55, 'white');
-      [[0, 2.2], [0.4, 1.87], [0.9, 1.5], [1.45, 1.3], [2, 1.03], [2.35, 0.6], [2.5, 0.2]].forEach(([h, r], i, p) => { if (i) t(p[i - 1][1], r, 8.55 + p[i - 1][0], 8.55 + h, 'claytile'); }); // bell-shaped roof; its top is where the scan has it, too
+      [[0, 2.2], [0.4, 1.87], [0.9, 1.5], [1.45, 1.3], [2, 1.03], [2.35, 0.6], [2.5, 0.2]].forEach(([h, r], i, p) => { if (i) t(p[i - 1][1], r, 8.55 + p[i - 1][0], 8.55 + h, 'uniontile'); }); // bell-shaped roof; its top is where the scan has it, too
       k.add(new THREE.SphereGeometry(0.3, 10, 8).translate(x, y + 11.3, z), 'copper'); t(0.06, 0.03, 11.5, 14.9, 'iron');
       if (open) for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * 2 * Math.PI; k.add(tube(0.3, 0.3, 3, 8).translate(x + 1.5 * Math.sin(a), y + 5.6, z + 1.5 * Math.cos(a)), 'white'); }
       for (const [d, a, b] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) { at(x + a * 1.8, z + b * 1.8, d, 3.6, y + 4).put(disc(0.72).translate(0, y + (open ? 2.88 : 2.1), 0.1), 'clock'); if (!open) at(x + a * 1.4, z + b * 1.4, d, 2, y + 9).win(0, y + 4.4, 0.95, 3.1, '2x4 white round', 0.06, 'white'); }
