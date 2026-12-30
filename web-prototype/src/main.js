@@ -4,20 +4,25 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import campus from '../data/campus.json';
-import treeData from '../data/trees.json';
-import { buildBuildings, buildEdges, buildGround, buildTable, setColorMode, setFacadeNight, setWindows, setSnow, CATEGORY_STYLE } from './campus.js';
+import PHOTOS from '../data/facade_photos.json';
+import roofData from '../data/roofs.bin.gz';
+import treeData from '../data/trees_lidar.bin.gz';
+import groundData from '../data/ground.bin.gz';
+import { buildBuildings, buildGround, buildTable, setColorMode, setFacadeNight, setWindows, setSnow, CATEGORY_STYLE } from './campus.js';
 import { SEASON_NAMES, seasonFromDate, GRASS, BASE } from './seasons.js';
 import { createSnow } from './snow.js';
-
-const snow = createSnow(); // falling snow, shown in winter
+import { readRoofs } from './roofs.js';
 import { buildTrees } from './trees.js';
+import { buildTerrace } from './terrace.js';
 import { setupLook } from './look.js';
 import { createRealistic } from './realistic.js';
 import { createPointCloud, RAMP } from './pointcloud.js';
-import { sunPosition } from './sun.js';
+import { sunPosition, moonPosition } from './sun.js';
 import { createKeyControls } from './keys.js';
 import { createSky } from './sky.js';
+import { createSkyLight } from './skylight.js';
 
+const snow = createSnow(); // falling snow, shown in winter
 const [LAT, LON] = campus.center;
 const $ = (id) => document.getElementById(id);
 
@@ -30,7 +35,8 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 // The sun's shadow map covers the whole site and stays put in the world, so it only needs redrawing when the
 // sun, the layers or the view mode change, not every frame. refreshShadows() asks for one redraw.
 renderer.shadowMap.autoUpdate = false;
-const refreshShadows = () => { renderer.shadowMap.needsUpdate = true; };
+const refreshShadows = () => { renderer.shadowMap.needsUpdate = true; trees?.userData.castShadows(); };
+let trees = null;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -53,54 +59,88 @@ const updateKeys = createKeyControls(camera, controls); // WASD / arrows, Q/E tu
 
 // ---------- The model ----------
 const table = buildTable(campus.radius);
-const tableWood = table.children[0].material, WOOD = tableWood.color.getHex();
+const tableParts = ['wood', 'edge', 'legWood'].map((k) => { const m = table.userData[k].material ?? table.userData[k]; return { m, hex: m.color.getHex() }; });
 scene.add(table);
-const ground = buildGround(campus);
+const ground = { ...buildGround(campus, groundData), terrace: buildTerrace() };
 for (const m of Object.values(ground)) scene.add(m);
-const buildings = buildBuildings(campus);
+const buildings = buildBuildings(campus, readRoofs(roofData));
 const buildingMesh = buildings.userData.merged; // the one mesh that actually draws all buildings
-const edges = buildEdges(buildings); // kept outside `buildings` so clicking and search only see buildings
-const trees = buildTrees(treeData);
-scene.add(buildings, buildingMesh, edges); // stylized trees are built but not shown (removed from the scene)
+trees = buildTrees(treeData); // every treetop in the lidar scan
+scene.add(buildings, buildingMesh, trees);
 
-// Realistic view (Google Photorealistic 3D Tiles), off until switched on.
-const realistic = createRealistic({ loaderEl: $('loading'), renderer, camera, lat: LAT, lon: LON, radius: campus.radius, creditsEl: $('google-credits'),
+// Realistic view (Google Photorealistic 3D Tiles). Loaded once behind the opening screen, shown when switched on.
+const realistic = createRealistic({ renderer, camera, lat: LAT, lon: LON, radius: campus.radius, creditsEl: $('google-credits'),
   trees: [], footprints: campus.buildings.map((b) => b.r[0]) });
 scene.add(realistic.group);
 
-// Lidar point cloud view (USGS 3DEP scan, April 2019). The ~15 MB file is only downloaded when switched on.
-const pointcloud = createPointCloud({ url: 'campus_points.bin.gz', onProgress: (p, text) => { $('pc-status').textContent = text; } });
+// Lidar point cloud view (USGS 3DEP scan, April 2019). Also loaded once behind the opening screen (10 MB).
+let pcProgress = 0;
+const pointcloud = createPointCloud({ url: 'campus_points.bin.gz', onProgress: (p, text) => { pcProgress = p; $('pc-status').textContent = text; } });
 scene.add(pointcloud.group);
 
 // ---------- Lights ----------
-// Soft sky light so shadowed sides aren't black, plus one directional "sun" that casts shadows.
-scene.add(new THREE.HemisphereLight(0xdfe9f5, 0x4a4033, 0.55));
-const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+// Gallery light: a cool, soft fill from above with warm bounce from the table, plus one warm key light, the "sun",
+// which casts shadows from the real sun direction for the chosen date and time.
+const fill = new THREE.HemisphereLight(0xb9cdf2, 0x7d6a55, 0.8);
+scene.add(fill);
+const sun = new THREE.DirectionalLight(0xfff0dc, 3.1);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-const S = campus.radius * 1.1;
-Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 6000 });
+Object.assign(sun.shadow.camera, { near: 10, far: 6000 });
 sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 1.2;
 sun.shadow.radius = 3; // blur shadow edges a little, like real sunlight
 scene.add(sun, sun.target);
+const skyLight = createSkyLight(renderer, scene, sky);
+const sunDir = new THREE.Vector3(0, 1, 0);
+// The shadow map follows the view: zoomed in, all its pixels cover the part you look at, so shadows stay crisp.
+// It is only redrawn when the view has moved or zoomed enough, or when something in the scene changes.
+const shadowView = { size: 0, at: new THREE.Vector3() };
+function fitShadows(force) {
+  const R = campus.radius * 1.12, want = overlayOn() ? R : THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) * 1.15, 260, R);
+  const size = Math.abs(want - shadowView.size) > shadowView.size * 0.2 ? want : shadowView.size;
+  const at = size >= R * 0.95 ? new THREE.Vector3() : new THREE.Vector3(controls.target.x, 0, controls.target.z);
+  if (!force && size === shadowView.size && at.distanceTo(shadowView.at) < size * 0.18) return;
+  shadowView.size = size; shadowView.at.copy(at);
+  Object.assign(sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.25 + size / 1100;
+  sun.target.position.copy(at); sun.target.updateMatrixWorld();
+  sun.position.copy(sunDir).multiplyScalar(3000).add(at);
+  refreshShadows();
+}
 
+/** The picked day as a local date (the date field reports midnight UTC, which is still the day before in Illinois). */
+function chosenDate() {
+  const d = $('date').valueAsDate;
+  return d ? new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) : new Date();
+}
+/** Compass angles in degrees -> direction (x = east, z = south, y = up). */
+function toDirection({ azimuth, altitude }) {
+  const az = THREE.MathUtils.degToRad(azimuth), alt = THREE.MathUtils.degToRad(altitude);
+  return new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
+}
 function updateSun() {
-  const date = $('date').valueAsDate || new Date();
+  const date = chosenDate();
   const hour = parseFloat($('time').value);
   const { azimuth, altitude } = sunPosition(date, hour, LAT, LON);
 
-  // Turn compass angles into a direction vector (x = east, z = south, y = up).
-  const az = THREE.MathUtils.degToRad(azimuth), alt = THREE.MathUtils.degToRad(altitude);
-  const dir = new THREE.Vector3(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
-  sky.userData.setSun(dir, altitude);
-  sun.position.copy(dir.multiplyScalar(3000));
+  const dir = toDirection({ azimuth, altitude });
+  sky.userData.setSun(dir, altitude, toDirection(moonPosition(date, hour, LAT, LON)));
+  sunDir.copy(dir);
 
   // Below the horizon: no direct sun, just dim blue light.
   const up = Math.max(0, Math.min(1, altitude / 10));
-  sun.intensity = 2.2 * up;
-  setFacadeNight(buildings, THREE.MathUtils.clamp((3 - altitude) / 9, 0, 1)); // windows light up around sunset
-  scene.fog.color.copy(sky.material.uniforms.horizonColor.value);
+  sun.intensity = 5.6 * up;
+  sun.color.setHex(0xffa860).lerp(new THREE.Color(0xffe6c4), THREE.MathUtils.smoothstep(altitude, 3, 38)); // low sun is warmer
+  fill.color.copy(sky.userData.zenith()).lerp(new THREE.Color(0xf3ece0), 0.4 + 0.5 * THREE.MathUtils.smoothstep(altitude, 0, 15)); // the sky's own colour lights the shadows
+  const dayLight = THREE.MathUtils.smoothstep(altitude, -6, 12);
+  fill.intensity = 0.42 + 0.33 * dayLight; // evens out the sky picture, which alone would turn shade navy blue
+  scene.environmentIntensity = 0.5 - 0.02 * dayLight;
+  skyLight(up * Math.max(0, dir.y) * 1.6, seasonState.current === 3);
+  const night = THREE.MathUtils.clamp((3 - altitude) / 9, 0, 1);
+  setFacadeNight(buildings, night); // windows light up around sunset
+  if (seasonState.ready) look.setNight(night);
+  scene.fog.color.copy(sky.userData.mist());
 
   const h = Math.floor(hour), m = Math.round((hour - h) * 60);
   const label = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
@@ -108,7 +148,7 @@ function updateSun() {
   $('sun-info').textContent = altitude > 0
     ? `Sun ${altitude.toFixed(0)}° up, from the ${compass(azimuth)}`
     : 'Sun is down';
-  refreshShadows();
+  fitShadows(true);
   applySeason(date);
 }
 
@@ -116,7 +156,7 @@ function updateSun() {
 // Trees, grass, ground, roof snow and the photo filter follow the date ("Auto") or the season picked by hand.
 // look (the render pipeline) is created further down; until then, only remember the season.
 const seasonState = { current: -1, ready: false };
-function applySeason(date = $('date').valueAsDate || new Date()) {
+function applySeason(date = chosenDate()) {
   if (!seasonState.ready) return;
   const pick = $('season').value;
   const s = pick === 'auto' ? seasonFromDate(date) : Number(pick);
@@ -129,8 +169,11 @@ function applySeason(date = $('date').valueAsDate || new Date()) {
   trees.userData.setSeason(s);
   ground.grass.material.color.setHex(GRASS[s]);
   ground.base.material.color.setHex(BASE[s]);
+  ground.base.userData.lawn.setHex(GRASS[s]);
+  ground.terrace.userData.setSeason(s);
   setSnow(buildings, s === 3 ? 1 : 0);
   look.setSeason(s);
+  if (sunDir.y > 0) skyLight(Math.min(1, sunDir.y * 6) * sunDir.y * 1.6, s === 3); // snow throws more light back
   snow.setVisible(s === 3);
   refreshShadows(); // winter trees are smaller, so their shadows change
 }
@@ -140,8 +183,8 @@ const compass = (a) => ['north', 'northeast', 'east', 'southeast', 'south', 'sou
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const highlight = [
-  new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0x6a4c00, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-  new THREE.MeshStandardMaterial({ color: 0xffc94d, emissive: 0x6a4c00, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  new THREE.MeshStandardMaterial({ color: 0xf3a06a, emissive: 0x7a2c04, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  new THREE.MeshStandardMaterial({ color: 0xed681a, emissive: 0x7a2c04, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
 ];
 let selected = null;
 
@@ -156,6 +199,15 @@ function pick(event, objects) {
 const FLOORS_SOURCE = { uiuc: 'UIUC Facilities & Services', web: 'published source', osm: 'OpenStreetMap', est: 'estimated from measured height' };
 const HEIGHT_SOURCE = { lidar: 'measured (USGS lidar, 2019)', osm: 'OpenStreetMap', web: 'published source',
   floors: 'estimated from floor count', overture: 'estimate (Overture Maps)' };
+const WALL_NAME = { brick: 'red brick', buff: 'buff brick', orange: 'orange brick', limestone: 'limestone', sandstone: 'sandstone', concrete: 'concrete', wood: 'painted wood', stucco: 'stucco', whitepanel: 'white panels', greypanel: 'grey panels', navypanel: 'navy metal panels', bronzepanel: 'bronze metal panels', taupe: 'taupe stucco' };
+function lookText(d) {
+  if (d.modelled) return 'Modelled by hand: shape from lidar (2019), front from a photo. Sides and back are left plain.';
+  const roof = d.roofMeasured ? 'Roof shape measured (lidar, 2019)' : 'Flat roof assumed (no 2019 scan of this building)';
+  const wall = d.wallSource === 'typ' ? `walls shown as ${WALL_NAME[d.wall]}, typical for this type, not checked`
+    : `walls: ${WALL_NAME[d.wall]} (${{ osm: 'OpenStreetMap', photo: 'from a photo' }[d.wallSource] ?? 'published source'})`;
+  const p = PHOTOS[d.facade], front = p ? ` · windows and doors drawn by eye from a photo (${p.by || 'Wikimedia Commons'}, ${p.lic}); ${d.same ? `${d.same} side assumed to match the opposite one` : 'sides not in the photo are plain'}` : '';
+  return `${roof} · ${d.roofColor === 'photo' ? 'roof colour from aerial photo · ' : ''}${wall}${front}`;
+}
 function floorsText(d) {
   if (!d.floors) return 'Floors: unknown';
   const n = d.floors, word = n === 1 ? 'floor' : 'floors';
@@ -179,6 +231,7 @@ function select(mesh) {
   $('info-height').textContent = `${d.height.toFixed(1)} m (${(d.height * 3.281).toFixed(0)} ft) tall`;
   $('info-area').textContent = `${Math.round(d.area).toLocaleString()} m² footprint` + (d.year ? ` · built ${d.year}` : '');
   $('info-source').textContent = `Floors: ${FLOORS_SOURCE[d.floorsSource] ?? 'no data'} · Height: ${HEIGHT_SOURCE[d.heightSource]}`;
+  $('info-look').textContent = lookText(d);
   panel.hidden = false;
 }
 
@@ -197,9 +250,18 @@ function flyTo(mesh) {
   flight.fromT.copy(controls.target); flight.toT.copy(c);
   flight.d0 = _off.length(); flight.d1 = Math.max(250, box.getSize(new THREE.Vector3()).length() * 3);
   flight.dir.copy(_off).normalize();
-  flight.q.identity(); // same viewing direction at both ends today; slerp keeps any future turn on the sphere
+  flight.q.identity(); flight.dur = 1.1; // same viewing direction at both ends
   flight.t = 0; flight.on = true;
   select(mesh);
+}
+/** Glide to a pose: look-at point and camera position. */
+function flyPose(target, position, seconds) {
+  _off.copy(camera.position).sub(controls.target);
+  flight.fromT.copy(controls.target); flight.toT.copy(target);
+  flight.d0 = _off.length(); flight.dir.copy(_off).normalize();
+  _off.copy(position).sub(target); flight.d1 = _off.length();
+  flight.q.setFromUnitVectors(flight.dir, _off.normalize());
+  flight.dur = seconds; flight.t = 0; flight.on = true;
 }
 function stepFlight(dt) {
   if (!flight.on) return;
@@ -224,9 +286,9 @@ function fitNearPlane() {
 let measuring = false, measurePts = [];
 const measureGroup = new THREE.Group();
 scene.add(measureGroup);
-const dotGeom = new THREE.SphereGeometry(4, 16, 12);
-const dotMat = new THREE.MeshBasicMaterial({ color: 0xff3b6b, depthTest: false });
-const lineMat = new THREE.LineBasicMaterial({ color: 0xff3b6b, depthTest: false });
+const dotGeom = new THREE.SphereGeometry(1, 24, 16);
+const dotMat = new THREE.MeshBasicMaterial({ color: 0xff5f05, depthTest: false });
+const lineMat = new THREE.LineBasicMaterial({ color: 0xff5f05, depthTest: false });
 
 function addMeasurePoint(p) {
   if (measurePts.length === 2) { measureGroup.clear(); measurePts = []; }
@@ -262,7 +324,8 @@ $('measure').addEventListener('click', () => {
 // ---------- Mouse handling ----------
 // A "click" is a press and release without dragging, so rotating the view never selects by accident.
 let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; flight.on = false; }); // your hand takes over
+renderer.domElement.addEventListener('wheel', () => { flight.on = false; }, { passive: true });
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5 || e.button !== 0) return;
   if (measuring) {
@@ -305,14 +368,14 @@ $('search').addEventListener('change', (e) => {
 
 // ---------- Layers ----------
 const layerTargets = {
-  buildings: [buildings, buildingMesh, edges], trees: [trees], roads: [ground.roads, ground.rail].filter(Boolean),
-  paths: [ground.paths], grass: [ground.grass], water: [ground.water],
+  buildings: [buildings, buildingMesh], trees: [trees], roads: [ground.roads, ground.kerbs, ground.rail].filter(Boolean),
+  paths: [ground.paths, ground.terrace], grass: [ground.grass], water: [ground.water],
 };
 for (const box of document.querySelectorAll('[data-layer]')) {
   box.addEventListener('change', () => {
     for (const o of layerTargets[box.dataset.layer]) {
       o.userData.layerOn = box.checked;
-      o.visible = box.checked && (o === buildings || o === buildingMesh || o === trees || !overlayOn());
+      o.visible = box.checked && (o === buildings || o === buildingMesh || !overlayOn());
     }
     refreshShadows();
   });
@@ -340,34 +403,53 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape') openPop(null
 
 // ---------- Look toggles ----------
 // Building style depends on the switches: Realistic view or the point cloud replace our model (only one of the two
-// at a time), otherwise white or type colors.
+// at a time), otherwise the painted model or type colors.
 const overlayOn = () => $('realistic').checked || $('pointcloud').checked;
 function applyStyle() {
   const real = $('realistic').checked, points = $('pointcloud').checked, overlay = real || points;
   const byType = $('color-by-type').checked;
-  setColorMode(buildings, overlay ? 'hidden' : byType ? 'type' : 'white', selected);
+  setColorMode(buildings, overlay ? 'hidden' : byType ? 'type' : 'painted');
   if (selected) selected.visible = !overlay; // highlight box only in our own model, never over the photo or points
   legend.hidden = overlay || !byType;
   $('color-by-type').disabled = overlay;
   realistic.setVisible(real);
-  // The photo mesh replaces our own ground, edges and trees; it also has its own baked-in lighting and shadows.
-  // Trees are off in both views, and the scan's own trees are left as they are (not flattened).
-  for (const o of [edges, ...Object.values(ground)]) o.visible = !overlay && (o.userData.layerOn ?? true);
+  // The photo mesh and the scan replace our own ground and trees; the photos have their own baked-in lighting.
+  for (const o of [trees, ...Object.values(ground)]) o.visible = !overlay && (o.userData.layerOn ?? true);
   look.setAO(!overlay && $('ao').checked);
   look.setPhotoSeason(real); // seasonal recoloring is for the photo tiles only
+  look.setMode(real ? 'photo' : points ? 'points' : 'model');
   $('sun-note').hidden = !real;
-  table.position.y = overlay ? -12 : 0; // real ground isn't flat: drop the table so low spots aren't hidden
-  // Under the point cloud the wooden top would show brown through the gaps between points: make it a dark backdrop.
-  tableWood.color.setHex(points ? 0x0b1428 : WOOD);
+  table.position.y = overlay ? -27 : 0; // real ground isn't flat: drop the table so low spots aren't hidden
+  // Under the point cloud the table would show brown through the gaps between points: make it a dark backdrop.
+  for (const p of tableParts) p.m.color.setHex(points ? 0x0b1428 : p.hex);
   $('pc-panel').hidden = !points;
   $('look-extra').hidden = legend.hidden && !points; // the box under the toolbar only appears when it has something
   pointcloud.setVisible(points && pointcloud.loaded);
-  if (points && !pointcloud.loaded) {
-    pointcloud.load().then(() => { showPointCloudInfo(); applyStyle(); })
-      .catch((e) => { $('pc-status').textContent = `Could not load the point cloud (${e.message}).`; });
-  }
-  refreshShadows();
+  if (points && !pointcloud.loaded) loadPoints(); // only if the first try failed
+  fitShadows(true);
 }
+
+function loadPoints() {
+  return pointcloud.load().then(() => { showPointCloudInfo(); if ($('pointcloud').checked) applyStyle(); })
+    .catch((e) => { $('pc-status').textContent = `Could not load the point cloud (${e.message}).`; });
+}
+// The photo city can be refused (its key only works on the live site) or unreachable. Say so and stay in the model.
+const PHOTO_ERROR = {
+  refused: 'The photo city can\u2019t load at this address: its access key only works on the live website.',
+  offline: 'The photo city couldn\u2019t be reached. Check the connection, then press the photo button again.',
+  'no-token': 'This copy was built without the key for the photo city.',
+};
+let noticeTimer = 0;
+function notice(text) {
+  $('notice').textContent = text; $('notice').hidden = !text;
+  clearTimeout(noticeTimer); if (text) noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 7000);
+}
+$('realistic').addEventListener('change', (e) => {
+  notice('');
+  if (!e.target.checked || realistic.status.state === 'ready') return;
+  if (realistic.status.state === 'failed') { e.target.checked = false; notice(PHOTO_ERROR[realistic.status.error]); if (realistic.status.error === 'offline') realistic.load(); }
+  else notice('The photo city is still loading. It sharpens as the pieces arrive.');
+});
 
 // ---------- Point cloud controls ----------
 // Every point is shown, coloured by elevation; the legend gives the elevation range (and the DEM's when it's on).
@@ -405,27 +487,14 @@ function showPointCloudInfo() {
 }
 $('pc-size').addEventListener('input', (e) => pointcloud.setPointSize(parseFloat(e.target.value)));
 $('pc-dem').addEventListener('change', (e) => { pointcloud.setDem(e.target.checked); pcLegend(); refreshShadows(); });
-// The point cloud is shown plain: Storybook (paint, ink, bloom) is switched off while it's on, and restored after.
-let storybookBefore = null;
-function setStorybookFor(points) {
-  const box = $('storybook');
-  if (points && storybookBefore === null) { storybookBefore = box.checked; box.checked = false; }
-  else if (!points && storybookBefore !== null) { box.checked = storybookBefore; storybookBefore = null; }
-  else return;
-  box.disabled = points;
-  box.dispatchEvent(new Event('change'));
-}
 $('pointcloud').addEventListener('change', (e) => {
   if (e.target.checked) $('realistic').checked = false;
-  setStorybookFor(e.target.checked);
   applyStyle();
 });
-$('realistic').addEventListener('change', (e) => { if (e.target.checked) { $('pointcloud').checked = false; setStorybookFor(false); } });
+$('realistic').addEventListener('change', (e) => { if (e.target.checked) $('pointcloud').checked = false; });
 $('color-by-type').addEventListener('change', applyStyle);
 $('realistic').addEventListener('change', applyStyle);
-if (!realistic.available) { $('realistic').disabled = true; $('realistic').parentElement.title = 'Add Cesium_Token to .env and rebuild'; }
 legend.hidden = true;
-$('storybook').addEventListener('change', (e) => { look.setStorybook(e.target.checked); sky.userData.setClouds(e.target.checked); });
 $('season').addEventListener('change', () => applySeason());
 $('windows').addEventListener('change', (e) => setWindows(buildings, e.target.checked));
 $('ao').addEventListener('change', (e) => look.setAO(e.target.checked && !overlayOn()));
@@ -444,17 +513,18 @@ $('stats').textContent = `${buildings.children.length.toLocaleString()} building
 
 // ---------- Render loop ----------
 // Ambient occlusion only needs to cover the model itself, not the sky dome.
-const modelBox = new THREE.Box3().setFromObject(buildings).union(new THREE.Box3().setFromObject(trees)).expandByScalar(20);
+const modelBox = new THREE.Box3().setFromObject(buildings).union(trees.userData.box).expandByScalar(20);
 modelBox.min.y = -1;
 const look = setupLook(renderer, scene, camera, modelBox);
 seasonState.ready = true;
 applySeason();
-look.setStorybook($('storybook').checked);
-sky.userData.setClouds($('storybook').checked);
+applyStyle();
 // ---------- Resolution budget ----------
-// Render at most ~2.4 million pixels (about 1920x1250), whatever the screen's density, and step the internal
+// Render at most ~1.7 million pixels (about 1740x980), whatever the screen's density, and step the internal
 // resolution down when the frame rate drops, back up when there's headroom. The sharpening pass hides the difference.
-const PIXEL_BUDGET = 2.4e6;
+// Laptops on battery cap pages at 30 frames per second whatever is drawn. If a lower resolution brings no more frames,
+// the limit is such a cap and not our picture: go back to the sharper one and judge by the cap from then on.
+const PIXEL_BUDGET = 1.7e6;
 const budgetRatio = () => Math.min(window.devicePixelRatio, 2, Math.sqrt(PIXEL_BUDGET / (window.innerWidth * window.innerHeight)));
 let maxRatio = budgetRatio(), ratio = maxRatio;
 function applyRatio(r) {
@@ -466,6 +536,7 @@ function applyRatio(r) {
   pointcloud.setViewport(window.innerHeight * r, camera.fov); // point sizes are in framebuffer pixels
 }
 applyRatio(ratio);
+let cap = 60, trial = null; // trial: { fps, ratio } from before the last step down
 let fpsTime = 0, fpsFrames = 0, lastFrame = performance.now(), goodSeconds = 0;
 function adaptResolution(now) {
   const dt = now - lastFrame; lastFrame = now;
@@ -473,8 +544,13 @@ function adaptResolution(now) {
   fpsTime += dt; fpsFrames++;
   if (fpsTime < 1000) return;
   const fps = (fpsFrames * 1000) / fpsTime; fpsTime = 0; fpsFrames = 0;
-  if (fps < 45 && ratio > 0.75) { applyRatio(Math.max(0.75, ratio - 0.15)); goodSeconds = 0; }
-  else if (fps > 57 && ratio < maxRatio) { if (++goodSeconds >= 3) { applyRatio(Math.min(maxRatio, ratio + 0.1)); goodSeconds = 0; } }
+  if (trial) {
+    const before = trial; trial = null;
+    if (fps < before.fps * 1.06) { cap = Math.max(24, fps); applyRatio(before.ratio); goodSeconds = 0; return; }
+  }
+  if (fps > cap * 1.15) cap = 60; // the cap is gone (plugged in again)
+  if (fps < cap * 0.75 && ratio > 0.75) { trial = { fps, ratio }; applyRatio(Math.max(0.75, ratio - 0.3)); goodSeconds = 0; }
+  else if (fps > cap * 0.95 && ratio < maxRatio) { if (++goodSeconds >= 3) { applyRatio(Math.min(maxRatio, ratio + 0.1)); goodSeconds = 0; } }
   else goodSeconds = 0;
 }
 window.addEventListener('resize', () => {
@@ -492,15 +568,48 @@ renderer.setAnimationLoop((time) => {
   sky.position.copy(camera.position); // keep the sky centred on the viewer
   controls.update();
   fitNearPlane();
+  fitShadows();
+  trees.userData.update(camera);
+  for (const m of measureGroup.children) if (m.isMesh) m.scale.setScalar(m.position.distanceTo(camera.position) * 0.007); // same size on screen at any zoom
+  const reach = camera.position.distanceTo(controls.target);
+  look.setFocus(reach);
+  // Haze starts behind what you look at, so the far rim melts into the backdrop but the subject stays clear.
+  if (overlayOn()) { scene.fog.near = 4000; scene.fog.far = 9000; } else {
+    const steep = THREE.MathUtils.smoothstep(camera.position.y / Math.max(1, reach), 0.45, 0.9); // looking down there is no distance to fade
+    scene.fog.near = reach * (1.05 + 0.4 * steep) + 150; scene.fog.far = reach * 1.4 + 4600 + 3000 * steep;
+  }
   pointcloud.update(camera);
   realistic.update();
   look.render();
+  boot();
   snow.render(renderer, camera, controls.target, dt); // on top of the painted frame, so flakes stay crisp
   adaptResolution(performance.now());
 });
-window.__campus = { scene, camera, controls, buildings, flyTo, select, renderer, pointcloud, getRatio: () => ratio }; // handy for debugging in the console
+window.__campus = { scene, camera, controls, buildings, flyTo, flyPose, select, renderer, trees, look, sun, THREE, pointcloud, realistic, getRatio: () => ratio }; // handy for debugging in the console
 
-// Opening view: Realistic on (when a token is built in), then fly to the Illini Union.
-if (realistic.available) applyStyle(); else $('realistic').checked = false;
-$('search').value = 'Illini Union';
-$('search').dispatchEvent(new Event('change'));
+// Opening view: glide in over the Main Quad, from the southwest where the afternoon sun is.
+const OPEN = { target: new THREE.Vector3(-8, 0, -28), position: new THREE.Vector3(-265, 300, 470) };
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+controls.target.copy(OPEN.target); camera.position.copy(OPEN.position); // load the photo city for the view it will be seen from
+
+// ---------- Opening screen ----------
+// Everything loads once, here: the model is already built, the lidar points and the photo city download side by side.
+// Afterwards all styles sit in memory, so switching between them is instant. Slow or failed downloads don't hold the
+// door shut: after 25 seconds the campus opens and the rest finishes in the background.
+const opening = { on: true, since: performance.now(), shown: 0, points: false };
+loadPoints().finally(() => { opening.points = true; });
+realistic.load();
+function boot() {
+  if (!opening.on) return;
+  const photo = realistic.status, elapsed = performance.now() - opening.since;
+  const settled = opening.points && (photo.state === 'ready' || photo.state === 'failed');
+  const goal = settled ? 1 : 0.1 + 0.35 * (opening.points ? 1 : pcProgress) + 0.55 * photo.progress;
+  opening.shown = Math.max(opening.shown, opening.shown + (goal - opening.shown) * 0.12); // only ever forward
+  const percent = `${Math.round(Math.min(1, opening.shown) * 100)}%`;
+  document.querySelector('#loading .bar i').style.width = percent; document.querySelector('#loading .pct').textContent = percent;
+  document.querySelector('#loading .loading-title').textContent = !opening.points ? 'Unpacking the laser scan' : photo.state === 'loading' ? 'Loading the photo city' : 'Building the campus';
+  if (!(settled && opening.shown > 0.97) && elapsed < 25000) return;
+  opening.on = false;
+  $('loading').classList.add('done'); setTimeout(() => { $('loading').hidden = true; }, 600);
+  if (!calm) { controls.target.set(0, 0, 0); camera.position.set(-900, 1050, 1500); flyPose(OPEN.target, OPEN.position, 3.2); }
+}

@@ -53,3 +53,20 @@ function isUsDaylightTime(date) {
   const end = new Date(y, 10, nthSunday(10, 1));
   return date >= start && date < end;
 }
+
+/**
+ * Where is the moon? Same inputs and outputs as sunPosition. Short version of the standard lunar formulas (the main
+ * terms only), good to about a degree. The moon's phase needs no formula: the sky draws a ball lit from the sun's side.
+ */
+export function moonPosition(date, hour, lat, lon) {
+  const utcOffset = isUsDaylightTime(date) ? -5 : -6;
+  const d = (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) + (hour - utcOffset) * 3600000) / 86400000 - 10957.5; // days since J2000
+  const L = (218.316 + 13.176396 * d) * rad, M = (134.963 + 13.064993 * d) * rad, F = (93.272 + 13.22935 * d) * rad;
+  const l = L + 6.289 * rad * Math.sin(M), b = 5.128 * rad * Math.sin(F), e = 23.439 * rad; // ecliptic longitude and latitude
+  const ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
+  const decl = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+  const hourAngle = (280.46062 + 360.98564737 * d + lon) * rad - ra, latR = lat * rad;
+  const altitude = Math.asin(Math.sin(latR) * Math.sin(decl) + Math.cos(latR) * Math.cos(decl) * Math.cos(hourAngle));
+  const az = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(latR) - Math.tan(decl) * Math.cos(latR));
+  return { azimuth: (az / rad + 540) % 360, altitude: altitude / rad };
+}

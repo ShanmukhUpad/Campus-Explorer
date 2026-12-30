@@ -1,0 +1,4 @@
+{
+  "about": "Level roof decks read off the 2023 NAIP aerial photo, for roofs whose scan is cluttered by ducts and machines. Each deck is [west, north, east, south] in map metres; its height still comes from the scan (the median inside it).",
+  "Natural History Building": [[80.4, -267.6, 114.1, -241.0], [83.7, -241.0, 92.6, -218.0], [105.0, -241.0, 109.4, -218.0], [92.6, -241.0, 105.0, -235.8], [83.0, -218.0, 114.6, -193.5]]
+}

@@ -25,6 +25,8 @@ const SIDE_FILES = ['campus_points.bin.gz']; // deploy these next to index.html
 const inline = {
   name: 'inline-html',
   setup(build) {
+    // Also rebuild when only the page itself changes (esbuild watches just the files it bundles).
+    build.onLoad({ filter: /src[\\/]main\.js$/ }, () => ({ contents: readFileSync('src/main.js', 'utf8'), loader: 'js', resolveDir: 'src', watchFiles: ['src/index.html', 'src/main.js'].map((f) => `${process.cwd()}/${f}`) }));
     build.onEnd((result) => {
       if (result.errors.length) return;
       const js = result.outputFiles[0].text.replaceAll('</script', '<\\/script');
@@ -44,7 +46,7 @@ const ctx = await esbuild.context({
   minify: true,
   format: 'iife',
   write: false,
-  loader: { '.json': 'json' },
+  loader: { '.json': 'json', '.gz': 'binary' }, // baked data (roofs, trees, ground map) is inlined as bytes
   define: {
     __CESIUM_TOKEN__: JSON.stringify(token),
     // three's DRACOLoader builds default file paths from import.meta.url, which a one-file bundle doesn't have.

@@ -11,5 +11,5 @@ export function seasonFromDate(date) {
 }
 
 // Ground colors per season [spring, summer, autumn, winter].
-export const GRASS = [0x9fd07f, 0x86b766, 0xb9b471, 0xeef1f4]; // fresh, deep, straw, snow
-export const BASE  = [0xe0dbcf, 0xe0dbcf, 0xe3d8c4, 0xf2f4f7]; // the site's bare ground; snow-covered in winter
+export const GRASS = [0x86a556, 0x76904a, 0x929853, 0xdfe4ea]; // fresh, deep, yellowing, snow
+export const BASE  = [0xb9b5ab, 0xb9b5ab, 0xbab1a1, 0xd5d8dc]; // the site's bare ground; snow-covered in winter

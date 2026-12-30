@@ -8,13 +8,14 @@ inside it), so it works offline with no server. The one exception is the lidar p
 `dist/campus_points.bin.gz` next to it and needs the page opened over http (`npm run dev`, or the live site).
 
 ## What it does
-- 1,072 buildings within 1 km of the Main Quad, extruded from real footprints and colored by type
-  (brick = academic, cream = residential, sand = civic and sport, blue-grey = commercial, grey = parking).
-- **Click a building** to see its name, use, height and footprint. Hover to see names.
+- The campus as a **crafted tabletop model**: a painted miniature on a walnut planning table, with soft gallery
+  light and a shallow focus. 1,072 buildings within 1 km of the Main Quad stand on their real footprints; 965 have their real roof shape.
+- **Color by type** repaints the model (brick = academic, cream = residential, sand = civic and sport, blue-grey = commercial, grey = parking).
+- **Click a building** to see its name, use, height, footprint, and where its roof and wall colors come from. Hover to see names.
 - **Find a building:** type a name and the camera flies there.
 - **Shadow study:** a time slider and date picker move the sun to the correct position for Champaign. "June 21" jumps to the longest day.
 - **Measure:** click two points to get the straight-line distance, distance along the ground and height difference.
-- **Layers:** toggle buildings, roads, paths, grass and water.
+- **Layers:** toggle buildings, trees, roads, paths, grass and water.
 - **Toolbar:** all controls sit in one icon bar at the top right; hover an icon to see its name.
 - **Lidar point cloud:** the whole campus as the USGS laser scan (April 2019, 2.4 million of its 31 million points),
   every point colored by elevation, with the ArcGIS Pro point cloud techniques done in Python: a bare-earth DEM
@@ -24,24 +25,38 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | File | What it does |
 |---|---|
 | `tools/bake_campus.py` | Run once (then the enrichment steps below). Converts Overture Maps data (which includes OpenStreetMap) from latitude/longitude into meters around the Main Quad, clips it to a 1 km circle, and saves `data/campus.json` (~480 KB). |
-| `src/campus.js` | Turns the JSON into 3D (white model by default, type colors on a toggle, faint floor lines at each building's storey height, thin edge outlines): each footprint is a 2D shape that gets **extruded** (pulled straight up) to its height. Roads become flat ribbons. Small ground pieces are **merged** into one mesh per layer so the GPU draws them in one go. |
-| `src/sun.js` | NOAA's solar position formula: date + time + location gives the sun's compass direction and height. |
+| `src/campus.js` | Turns the JSON into 3D: walls rise from each footprint to the measured roof, all buildings are **merged** into one mesh so the GPU draws them in one go. Also the lawns, paths, roads, water and the walnut table. |
+| `src/roofs.js` | Unpacks `data/roofs.bin.gz` and builds one building's walls and roof. Normals are averaged only across gentle bends, so domes look smooth and ridges stay sharp. |
+| `src/facade.js` | The painted wall and roof shader: bricks, stone, clapboard, concrete, slates, cornices, snow, and a thin line at every floor whose count is real. An evenly spaced window pattern can be switched on; it is typical, not the real windows. |
+| `src/landmarks.js` | Buildings modelled by hand, with their real openings. Foellinger Auditorium: shape from the lidar scan, north front from a photo. |
+| `src/terrace.js` | The curved stone terrace in front of Foellinger: railing, paving, hedges, flower beds, grasses. Position and heights from the lidar scan and aerial photos. |
+| `src/facades.js`, `src/towers.js`, `src/morefacades.js` | Fronts of 127 more buildings (15 of them apartment blocks), each drawn by eye from a photo. Sides no photo shows stay plain or are marked as assumed. |
+| `src/facadekit.js` | The drawing tools those files use: windows, doors, columns, gables, balconies, panels. |
+| `src/sun.js` | NOAA's solar position formula: date + time + location gives the sun's compass direction and height. Also a short version of the lunar formulas for the moon (good to about a degree). |
 | `src/main.js` | The scene: camera, mouse controls (OrbitControls), lights, shadows, and the UI. Clicking uses a **raycaster**, which fires a ray from the camera through the mouse position and returns the first building it hits. |
 | `src/keys.js` | Keyboard flying: WASD / arrows move, Q/E turn, R/F zoom, Shift faster. Moves the camera *and* the orbit point together, so mouse and keys mix. Keys are ignored while typing in search. |
-| `src/sky.js` | Daytime sky: an inside-out sphere with a gradient shader (blue overhead, pale at the horizon, glow at the sun). Follows the sun slider: blue by day, warm at sunset, dark at night. |
-| `src/look.js` | How the frame looks. The image goes through a chain of passes: draw the scene, then **ambient occlusion** (GTAO: darkens corners and contact areas so boxes feel solid), then tone mapping and screen colors. Also a soft "room" environment light for gentle bounce light. |
-| `src/trees.js` | Trees as simple low-poly "lollipops". One trunk and one canopy shape are copied ~1,600 times with **InstancedMesh**, so the GPU draws all trees in two calls. Seeded random sizes and greens. |
+| `src/sky.js` | The sky, a shader on a big sphere: blue by day, orange toward the sun at sunset, stars and a moon with its real phase at night. Follows the date and time sliders. Clouds and stars are decoration. |
+| `src/skylight.js` | Light from the sky: the sky dome is photographed into a small panorama whenever the sun moves; it lights the shade and is mirrored in the windows. |
+| `src/look.js` | How the frame looks. The image goes through a chain of passes: draw the scene, **ambient occlusion** (GTAO: darkens corners so things feel solid), then the lens (model) or paint and ink (photo view), glow, tone mapping and sharpening. |
+| `src/trees.js` | 4,939 trees in four crown shapes (round, oval, spreading, conifer), bare in winter. **InstancedMesh** draws thousands of copies of one shape in one call, and far trees use simpler shapes (level of detail). |
 | `tools/fetch_uiuc_floors.py` | Run once. Downloads the official floor list of every University building near the Quad from UIUC Facilities & Services (the Archibus data behind facilityaccessmaps.fs.illinois.edu), plus ownership from the F&S building list. Saves `data/uiuc_floors.json`. |
 | `tools/fetch_osm_levels.py` | Run once. Downloads current OpenStreetMap building footprints with their `building:levels` / `height` tags (Overpass API). Saves `data/osm_buildings.json`. |
 | `tools/measure_lidar.py` | Run once. Measures every building's height from the USGS 3DEP lidar scan of Champaign-Urbana (April 2019): roof points inside the footprint minus the ground around it. Notices buildings that were not finished yet in 2019. Saves `data/lidar_heights.json` (downloaded points are cached in `tools/.cache/`). |
 | `tools/lidar_ept.py` | Shared by the two lidar scripts. Downloads the campus part of the USGS 3DEP lidar (Entwine Point Tiles of the LAZ data on AWS), keeps classification, intensity and return numbers, and caches it in `tools/.cache/`. |
 | `tools/bake_pointcloud.py` | Run once. Follows the ArcGIS Pro point cloud workflow ([tutorial](https://michaelminn.net/tutorials/arcgis-pro-point-clouds/)) in Python: clip to the 1 km circle, LAS dataset statistics (`data/lidar_statistics.csv`), a 2.5 m DEM from the ground points (binning, average, voids filled from the nearest ground), then one point per 1.8 m cube and a compact binary `data/campus_points.bin.gz` (~13 MB). |
-| `src/pointcloud.js` | The point cloud view: downloads that file only when switched on, unzips it in the browser, and draws it in 125 m tiles colored by elevation, with frustum culling, distance level of detail and smooth (alpha-to-coverage) dots, following UIUC CS 418. Also draws the DEM as a shaded surface. |
+| `src/pointcloud.js` | The point cloud view: downloads that file once behind the opening screen, unzips it in the browser, and draws it in 125 m tiles colored by elevation, with frustum culling, distance level of detail and smooth (alpha-to-coverage) dots, following UIUC CS 418. Also draws the DEM as a shaded surface. |
 | `tools/floors_lookup.csv` | Hand-checked floor counts for named buildings the sources above miss (Campustown towers, newer buildings), each with its source URL. |
 | `tools/enrich_buildings.py` | Run after the four above. Picks the best floor count and height for each building in `data/campus.json`, records where each came from, and prints a report of disagreements between sources. |
-| `tools/bake_trees.py` | Run once. Downloads the individually mapped trees (natural=tree) within 1 km from OpenStreetMap (Overpass API); nothing invented and saves `data/trees.json`. |
-| `src/realistic.js` | Optional **Realistic** view: Google Photorealistic 3D Tiles (a 3D mesh made from aerial photos) streamed through Cesium ion with NASA's 3DTilesRenderer, cut to the 1 km circle. Loads only when switched on (saves the free monthly quota). The invisible building footprints stay on top so clicking still works. Around each mapped OSM tree the scan's winter tree is pressed flat (10 m radius, never inside building footprints) and our stylized tree stands there instead. Google credits must stay visible. |
-| `src/style.js` | **Storybook** filter on the finished image: a Kuwahara "paint" filter (removes photo noise, makes brush-like patches), bright warm color grade, soft ink outlines from edge detection; plus glow and painted clouds. Works on both views. |
+| `tools/bake_roofs.py` | Run once. Finds each building's roof points in the lidar scan, turns them into a height grid, and builds the roof from the flat and sloped planes it finds there (`tools/roof_planes.py`): level decks, straight ridges, real steps. Saves `data/roofs.bin.gz`. `tools/roof_hints.json` lists decks read off the aerial photo where ducts clutter the scan (Natural History Building). |
+| `tools/bake_colors.py` | Run after the roofs. Matches each roof to one of eight paints using a USGS/USDA aerial photo, and sets the wall material: published source or OpenStreetMap tag, otherwise a typical one for the building type (labelled as such). |
+| `tools/materials_lookup.csv` | Hand-checked wall materials of notable buildings, each with its source URL. |
+| `tools/fetch_naip.py` | Run once per year needed (2023 and 2025). Downloads the campus part of a USGS/USDA aerial photo. |
+| `tools/bake_lidar_trees.py` | Run after `fetch_naip.py`. Finds treetops in the lidar scan (position, height, crown width), then keeps only those whose crown is visible in both the 2023 and 2025 photos, judged by a small classifier. Adds the species from OpenStreetMap where a mapped tree matches. Saves `data/trees_lidar.bin.gz`. |
+| `tools/bake_ground.py` | Run once. Marks lawn versus paving from the aerial photo (plants reflect a lot of near-infrared light). Saves `data/ground.bin.gz`. |
+| `tools/bake_chimneys.py` | Run when a front lists chimneys. Finds their real height in the lidar scan. Saves `data/chimneys.json`. |
+| `tools/check_facades.mjs` | Checks every front: right building, right side, nothing sticking out. |
+| `src/realistic.js` | Optional **Realistic** view: Google Photorealistic 3D Tiles (a 3D mesh made from aerial photos) streamed through Cesium ion with NASA's 3DTilesRenderer, cut to the 1 km circle. Loads once behind the opening screen and stays in memory, so every visit uses some of the free monthly quota. The invisible building footprints stay on top so clicking still works. Google credits must stay visible. |
+| `src/style.js` | The image filters: the **tilt-shift lens** and color grade of the model view, and for the photo view a Kuwahara "paint" filter with soft ink outlines. |
 | `build.mjs` | Uses esbuild to bundle everything into the single `dist/index.html`. |
 
 ## Rebuilding after you change code
@@ -56,6 +71,17 @@ npm run build      # just rebuilds dist/index.html
 Buildings, roads, land use and water: Overture Maps Foundation release 2026-11-18.0, which includes OpenStreetMap
 data (© OpenStreetMap contributors, ODbL).
 
+Building fronts: drawn by eye from photos on Wikimedia Commons, in the University Library's Virtual Campus Tour and on owners', architects' and builders' pages. The photos are not copied;
+each is credited in `data/facade_photos.json` and on the building's info card.
+
+Roof shapes and trees: USGS 3DEP lidar (April 2019, public domain). Roof colors and lawns: USGS/USDA NAIP aerial photo
+(September 2019, public domain). Trees are checked against NAIP photos of 11 August 2023 and 14 September 2025.
+Tree species: OpenStreetMap. Things to know:
+- Trees planted after 2019 are missing unless the scan already saw them.
+- Windows: only hand-modelled buildings show windows, because no public data has them for the rest.
+- Buildings finished after the 2019 scan keep a flat roof and a typical color, and the info card says so.
+- Walls: 33 buildings have a sourced material. The rest show a typical one for their type ("not checked" on the card).
+
 Floor counts and heights (`tools/enrich_buildings.py`); the info card always says which source a number came from:
 - **Floors**, first source that has one: UIUC Facilities & Services floor lists (University buildings; "ground + N" when
   the list has a ground floor below the first; penthouses, attics and mezzanines don't count; leased space is skipped)
@@ -69,6 +95,8 @@ Floor counts and heights (`tools/enrich_buildings.py`); the info card always say
 To refresh: `python tools/fetch_uiuc_floors.py data/uiuc_floors.json`, `python tools/fetch_osm_levels.py data/osm_buildings.json`,
 `python tools/measure_lidar.py data/campus.json data/lidar_heights.json` (needs `pip install "laspy[lazrs]"`), then
 `python tools/enrich_buildings.py data/campus.json`. After re-running `bake_campus.py`, run all of them again.
+Then rebuild the look, in this order (each script's header shows its arguments): `bake_roofs.py` → `bake_colors.py` →
+`bake_lidar_trees.py` → `bake_ground.py`.
 
 ## How this maps to the headset version
 The same ideas carry over to Unity: the info panel becomes a floating panel, mouse clicks become a pinch, OrbitControls

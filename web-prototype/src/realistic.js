@@ -1,6 +1,7 @@
 // Realistic view: Google Photorealistic 3D Tiles (a 3D mesh built from aerial photos), streamed through
-// Cesium ion with NASA's 3DTilesRenderer. Tiles load only after you first switch the view on, so a page
-// visit that never uses it costs nothing from the free monthly quota.
+// Cesium ion with NASA's 3DTilesRenderer. They load once, during the opening
+// screen, and stay in memory, so switching to this view is instant. Every visit therefore uses some of the free monthly
+// quota. While the view is hidden, tiles for a new camera position are fetched only after the camera has come to rest.
 //
 // Google's rules: the logo and data credits must stay visible, and tiles may not be cached or saved.
 
@@ -107,9 +108,10 @@ function makeFlattener(trees, footprints) {
   };
 }
 
-export function createRealistic({ loaderEl, renderer, camera, lat, lon, radius, creditsEl, trees = [], footprints = [] }) {
+export function createRealistic({ renderer, camera, lat, lon, radius, creditsEl, trees = [], footprints = [] }) {
   const token = typeof __CESIUM_TOKEN__ === 'string' ? __CESIUM_TOKEN__ : '';
-  let tiles = null, aligned = false;
+  let tiles = null, aligned = false, models = 0, startedAt = 0;
+  const status = { state: token ? 'idle' : 'failed', error: token ? '' : 'no-token', progress: 0 }; // state: idle, loading, ready, failed
   const flatten = makeFlattener(trees, footprints);
   const pending = new Set(); // tiles waiting to be flattened once they're placed in the scene
   const group = new THREE.Group();
@@ -140,10 +142,14 @@ export function createRealistic({ loaderEl, renderer, camera, lat, lon, radius, 
         clipToCircle(o.material, radius);
         if (o.material.map) { o.material.map.anisotropy = aniso; o.material.map.needsUpdate = true; }
       });
-      pending.add(scene);
+      models++; pending.add(scene);
+      scene.traverse((o) => { if (o.material?.map) renderer.initTexture(o.material.map); }); // send the photo to the GPU now, not at the first look
     });
     tiles.addEventListener('dispose-model', ({ scene }) => pending.delete(scene));
-    tiles.addEventListener('load-error', ({ error }) => console.warn('3D tiles:', error.message));
+    tiles.addEventListener('load-error', ({ error }) => {
+      console.warn('3D tiles:', error.message);
+      if (!models) fail(/401|403/.test(error.message) ? 'refused' : 'offline'); // nothing at all arrived
+    });
     tiles.addEventListener('tiles-load-end', alignGround);
     group.add(tiles.group);
   }
@@ -153,7 +159,7 @@ export function createRealistic({ loaderEl, renderer, camera, lat, lon, radius, 
   // Hits more than 200 m off are coarse whole-Earth tiles, not the ground: ignore them and try again later.
   const ray = new THREE.Raycaster(new THREE.Vector3(0, 2000, 0), new THREE.Vector3(0, -1, 0));
   function alignGround() {
-    if (aligned || !group.visible) return;
+    if (aligned || !tiles) return;
     const hit = ray.intersectObject(tiles.group, true)[0];
     if (!hit || Math.abs(hit.point.y) > 200) return;
     group.position.y -= hit.point.y;
@@ -173,56 +179,45 @@ export function createRealistic({ loaderEl, renderer, camera, lat, lon, radius, 
     creditsEl.hidden = false;
   }
 
-  // ---------- Loading screen ----------
-  // Tiles stream in piece by piece, so the first seconds look messy. Cover the view with a progress bar
-  // until: nothing is still downloading, the ground is aligned, the winter trees are flattened, and a few
-  // frames have been drawn. A 30 s fallback makes sure it can never get stuck.
-  let loading = false, shown = 0, loadStart = 0, quietFrames = 0;
-  const bar = loaderEl && loaderEl.querySelector('.bar i'), pct = loaderEl && loaderEl.querySelector('.pct');
-  function showLoader() {
-    if (!loaderEl) return;
-    loading = true; shown = 0; quietFrames = 0; loadStart = performance.now();
-    loaderEl.hidden = false; loaderEl.classList.remove('done');
-  }
-  function hideLoader() {
-    loading = false;
-    if (!loaderEl) return;
-    bar.style.width = '100%'; pct.textContent = '100%';
-    loaderEl.classList.add('done');                       // CSS fades it out
-    setTimeout(() => { if (!loading) loaderEl.hidden = true; }, 600);
-  }
-  function updateLoader() {
-    if (!loading) return;
-    // The library's estimate starts at "100%" before it knows how many tiles exist, and dips as new tiles
-    // get queued. So: cap it by a slow time ramp, ease towards it, and only ever move forward.
-    const elapsed = performance.now() - loadStart;
-    const target = Math.min(0.95, tiles.loadProgress * 0.9 + (aligned ? 0.05 : 0), 0.1 + elapsed / 15000);
-    shown = Math.max(shown, shown + (target - shown) * 0.06);
-    bar.style.width = `${(shown * 100).toFixed(0)}%`;
-    pct.textContent = `${(shown * 100).toFixed(0)}%`;
-    const settled = !tiles.isLoading && aligned && pending.size === 0 && tiles.root;
-    quietFrames = settled ? quietFrames + 1 : 0;
-    if (quietFrames > 20 || performance.now() - loadStart > 30000) hideLoader();
+  // ---------- Loading ----------
+  function fail(why) { if (status.state === 'loading') { status.state = 'failed'; status.error = why; status.progress = 1; } }
+  // Ready = nothing is still downloading, the ground is aligned, the tiles are prepared, and that held for a few updates.
+  let quiet = 0;
+  function track() {
+    if (status.state !== 'loading') return;
+    const elapsed = performance.now() - startedAt;
+    // The library's estimate starts at "100%" before it knows how many tiles exist, so cap it by a slow time ramp.
+    status.progress = Math.max(status.progress, Math.min(0.97, tiles.loadProgress * 0.95, 0.05 + elapsed / 14000));
+    quiet = !tiles.isLoading && aligned && pending.size === 0 && tiles.root ? quiet + 1 : 0;
+    if (quiet > 12) { status.state = 'ready'; status.progress = 1; renderer.compile(group, camera, group.parent); }
+    else if (elapsed > 40000 && !models) fail('offline');
   }
 
-  let frame = 0, everLoaded = false;
+  let frame = 0, still = 0;
+  const seen = new THREE.Vector3(), look = new THREE.Quaternion();
   return {
-    group,
-    available: !!token,
-    setVisible(on) {
-      if (on && !tiles) start();
-      if (on && !everLoaded) { everLoaded = true; showLoader(); }
-      if (!on && loading) hideLoader();
-      group.visible = on;
-      updateCredits();
+    group, status,
+    /** Start loading (once). Later calls do nothing, unless the last try failed. */
+    load() {
+      if (!token || status.state === 'loading' || status.state === 'ready') return;
+      if (tiles) { group.remove(tiles.group); tiles.dispose(); }
+      status.state = 'loading'; status.error = ''; status.progress = 0; startedAt = performance.now(); aligned = false; models = 0;
+      start();
     },
+    setVisible(on) { group.visible = on; still = 0; updateCredits(); },
     update() {
-      if (!tiles || !group.visible) return;
+      if (!tiles || status.state === 'failed') return;
+      frame++;
+      if (!group.visible && status.state === 'ready') { // hidden: keep up with the camera, but only once it rests
+        still = seen.distanceToSquared(camera.position) < 1 && look.angleTo(camera.quaternion) < 0.01 ? still + 1 : 0;
+        seen.copy(camera.position); look.copy(camera.quaternion);
+        if (still < 40 || frame % 6) return;
+      }
       tiles.update();
-      // Flatten newly placed tiles (they need a parent first so their world position is known).
-      for (const s of pending) if (s.parent) { flatten(s); pending.delete(s); }
-      updateLoader();
-      if (++frame % 30 === 0) { updateCredits(); alignGround(); }
+      // Prepare newly placed tiles (they need a parent first so their world position is known).
+      for (const m of pending) if (m.parent) { flatten(m); pending.delete(m); }
+      track();
+      if (frame % 30 === 0) { updateCredits(); alignGround(); }
     },
     resize() { if (tiles) tiles.setResolutionFromRenderer(camera, renderer); },
   };

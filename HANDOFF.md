@@ -1,12 +1,12 @@
 # Handoff: UIUC Campus Explorer (web prototype)
 
-Where things stand as of 2026-12-20, and what to do next. Start here when picking this up in a new session.
+Where things stand as of 2026-12-29, and what to do next. Start here when picking this up in a new session.
 
 ## What it is
 
 A three.js 3D map of the UIUC campus that runs in the browser. Building footprints come from Overture Maps
-(which includes OpenStreetMap). An optional Realistic view streams Google Photorealistic 3D Tiles through Cesium ion.
-A painted "Storybook" filter styles both views.
+(which includes OpenStreetMap). It opens as a crafted tabletop model (real roofs, painted
+materials, a walnut table). An optional Realistic view streams Google Photorealistic 3D Tiles through Cesium ion.
 
 - Live demo: https://shanmukhupad.github.io/Campus-Explorer/ (the capitals matter; GitHub Pages URLs are case-sensitive)
 - Repo: https://github.com/ShanmukhUpad/Campus-Explorer (local folder is still named `Campus-XR-Planning-Table`)
@@ -17,10 +17,11 @@ A painted "Storybook" filter styles both views.
 | Path | What it does |
 |---|---|
 | `web-prototype/src/main.js` | Scene setup and all UI wiring: select, search, sun slider, measure, layers, look toggles, opening view (end of file) |
-| `web-prototype/src/campus.js` | Builds building meshes from `campus.json`; facade/window shader; `mesh.userData` holds name, height, category, kind, area |
+| `web-prototype/src/campus.js` | Buildings, ground and table from `campus.json`; `mesh.userData` holds name, height, category, kind, area |
+| `web-prototype/src/roofs.js`, `facade.js`, `trees.js` | Measured roofs, painted wall/roof shader, lidar trees with levels of detail |
 | `web-prototype/src/realistic.js` | Google 3D Tiles via Cesium ion (`createRealistic`), ground alignment, credits, loader |
-| `web-prototype/src/look.js` | Post-processing chain: AO, Storybook passes (paint, ink, bloom), OutputPass, sharpen |
-| `web-prototype/src/style.js` | Shaders: PaintShader (Kuwahara brush R=2, seasonal recolor, color grade), InkShader, SharpenShader (luma-only, plus final green-saturation cap) |
+| `web-prototype/src/look.js` | Post-processing chain: AO, lens (model view) or paint/ink (photo view), bloom, OutputPass, sharpen; `setMode('model' / 'photo' / 'points')` |
+| `web-prototype/src/style.js` | Shaders: LensShader (tilt-shift, grade), PaintShader (Kuwahara brush R=2, seasonal recolor, color grade), InkShader, SharpenShader (luma-only, plus final green-saturation cap) |
 | `web-prototype/src/index.html` | Panel UI; default checkbox states live here |
 | `web-prototype/tools/bake_campus.py` | Turns Overture parquet files into `web-prototype/data/campus.json` |
 | `web-prototype/data/campus.json` | Baked data: `buildings[]` with `n` name, `h` height (m), `c` category, `k` kind, `r` rings |
@@ -38,12 +39,30 @@ A painted "Storybook" filter styles both views.
 
 ## Current defaults
 
-- Realistic on, Color by type off, Windows and AO on; Storybook (painted look) always on, off only in the point cloud view
+- Opens in the tabletop model view; Realistic, Point cloud and Color by type off; Trees and AO on, the typical window pattern off
 - Date June 21, time 3:00 PM, season Auto (Summer)
-- On load the camera flies to the Illini Union (search box filled and a `change` event dispatched; runs at the end of `main.js`, after `look` exists)
-- Stylized trees removed from both views (no Trees checkbox)
+- On load the camera glides in over the Main Quad (skipped when the system asks for reduced motion). The lidar points
+  and the Google tiles load once behind the opening screen (25 s at most), so switching styles is instant.
 
-## Building floors and heights (done 2026-12-20, not committed yet)
+## Tabletop model look (2026-12-29)
+
+Idea: a museum-quality miniature of campus on its planning table. It was prompted by the look of another campus project
+("Late for Class", a skating game), but takes nothing from it: no characters, game UI, lettering, code or assets.
+- Roofs: 965 of 1,072 from the lidar scan, 107 flat (now built from planes, see Look below). The first, draped version was checked against the raw scan on 156 buildings: the typical height
+  difference is 0.07 m, after removing each building's constant offset.
+- Trees: 4,939. The first version had 8,761, many of them fake: stray echoes (one "38 m tree" stood on the bare Main Quad),
+  wall edges classified as vegetation, and trees felled since 2019. Now every tree must show in the 2023 and 2025 photos.
+  The classifier is right on 89-90% of cells it never trained on, so a few real trees are lost and a few wrong ones remain.
+- Windows: the user asked for no invented windows. Only `landmarks.js` buildings have them (Foellinger so far); add more
+  there from photos. Don't trace them from the Google tiles, whose terms forbid it.
+- Photo view: the Cesium key only works on the live site. Locally the button shows a message and stays in the model.
+- Walls: 33 sourced (`tools/materials_lookup.csv`, OSM tags), the rest typical for the type and labelled so on the card.
+- Low-pitched roofs (about 8 to 18 degrees) get one paint, otherwise flat and sloped paints alternate in patches.
+- Speed: glow runs only at night, the lens skips sharp pixels, tree shadows are drawn only when the light or view changes,
+  and the auto-resolution recognises a 30 fps battery cap instead of lowering the resolution for nothing.
+- Not done: more hand-modelled landmarks, roof colours from the newer 2023 photo (0.3 m), more sourced wall materials, roofs of buildings finished after April 2019.
+
+## Building floors and heights (done 2026-12-20)
 
 The info card now shows sourced numbers, e.g. "5 floors (ground + 4), 1 below ground · 23.2 m tall ·
 Floors: UIUC Facilities & Services · Height: measured (USGS lidar, 2019)". Estimates say "About N floors".
@@ -60,12 +79,12 @@ Result: named buildings' floors come from UIUC 163, published 16, OSM 54, estima
 Known gaps / judgment calls:
 - Buildings finished after April 2019 have no lidar height (CIF, Wymer, The Dean, Hub, Legacy202, VUE, Siebel Design...):
   height = published/OSM height or floors x typical floor height. Legacy202 has neither (Overture 7.4 m, floors unknown).
-  Measuring these from the Google 3D Tiles (old option A) would close that gap.
+  Google's terms forbid measuring from the 3D Tiles; a newer public lidar scan would close that gap.
 - UIUC counts a "Ground" floor where OSM usually doesn't (Union: UIUC ground + 4, OSM 4); the card shows "ground + N".
 - Siebel Center for Design: UIUC lists only First + 2 basements; a 2016 announcement said "two-story". UIUC kept.
 - Krannert, Memorial Stadium: UIUC levels are named (Stage, Concourse...), so floors are estimated.
 
-## Lidar point cloud view (added 2026-12-20, not committed yet)
+## Lidar point cloud view (added 2026-12-20)
 
 Look > "Lidar point cloud (USGS scan, 2019)". It follows the ArcGIS Pro point cloud tutorial
 (michaelminn.net/tutorials/arcgis-pro-point-clouds) in Python + three.js: USGS 3DEP LAZ source, all points colored by
@@ -76,19 +95,18 @@ DEM from the ground points, and LAS dataset statistics (`data/lidar_statistics.c
 - The Realistic and point cloud views are mutually exclusive; both hide our own model and drop the table 12 m.
 - Point file (x, y, z + DEM only) is served next to index.html, unzipped in the browser with DecompressionStream.
 
-## UI layout (changed 2026-12-20, not committed yet)
+## UI layout (changed 2026-12-20)
 
 - The left side panel is gone. Everything lives in one icon toolbar at the top right (`#lookbar` in index.html);
   each icon's name shows only on hover (CSS `::after` from `data-label`).
 - Left group: Find a building, Shadow study, Measure, Layers. Find/Shadow/Layers open a popover under the bar
   (one at a time, Esc closes); Measure is a toggle and its result box appears while measuring.
-- Right group: Realistic, Lidar point cloud | Color by type, Storybook, Season (icon follows the season), Windows, AO.
+- Right group: Realistic, Lidar point cloud | Color by type, Season (icon follows the season), Windows, AO.
   The checkboxes still exist (hidden inside the icon buttons), so all the old `$('id')` wiring is unchanged.
 - Colors: Illinois navy #19284A and orange #ED681A (sampled from the Block I), as `--navy` / `--orange` in index.html.
-- Point cloud: elevation colouring only (filters and other colour modes removed at the user's request); Storybook
-  switches off while it's on and comes back after; the table top turns dark navy so gaps don't show brown wood.
+- Point cloud: elevation colouring only (filters and other colour modes removed at the user's request); the table top turns dark navy so gaps don't show brown wood.
 
-## Rendering optimizations from UIUC CS 418 (2026-12-20, not committed yet)
+## Rendering optimizations from UIUC CS 418 (2026-12-20)
 
 Source: cs418.cs.illinois.edu/website/text/ (nanite, aliasing, clipping, gpu, lerp, shadowmap, textures pages).
 - Point cloud split into 125 m tiles (224 draws sharing one GPU buffer) -> per-tile frustum culling; each tile
@@ -102,10 +120,39 @@ Source: cs418.cs.illinois.edu/website/text/ (nanite, aliasing, clipping, gpu, le
 - Photo tiles: anisotropic filtering (x8) on top of trilinear mipmaps. Not visible locally (Cesium 403): check on the live site.
 - Already in place and left as is: shadow map redrawn only on change, front faces culled in the shadow pass (three's
   default), half-resolution AO, adaptive internal resolution, delta-time key movement.
-- Storybook no longer has its own button: the painted look is always on, except in the point cloud view.
+- The painted (paint/ink) filter now runs in the photo view only; it would smear the model's detail.
 
 ## Other notes
 
 - The portfolio site (`Documents/Projects/Personal_Website`, repo `ShanmukhUpad/portfolio`) deploys on every push to `main`.
 - Storybook tuning history: the old per-channel sharpen at 0.8 created neon green/cyan specks; it is now luma-only at 0.7 and
   the final green cap lives in SharpenShader (after OutputPass), because a cap before tone mapping got re-boosted.
+
+## Building fronts from photos (done)
+- 127 buildings have hand-written fronts: 30 in `web-prototype/src/morefacades.js` (engineering campus, Davenport, Krannert Center, halls, churches), 82 in `web-prototype/src/facades.js` (format explained at the top) and 15 apartment blocks in
+  `src/towers.js`. Drawing tools are in `facadekit.js`. Foellinger is separate, in `landmarks.js`.
+- Every front is drawn by eye from a photo. Sides without a photo stay plain, or carry `same:` when they copy the opposite side; the info card
+  says so. Never invent windows. Google's 3D tiles may not be used to measure or trace buildings, so apartment fronts come from photos by
+  architects, builders, owners and Wikipedia.
+- Photo credits: `web-prototype/data/facade_photos.json`, shown on the info card.
+- To add a building: write its entry, add its credit, run `node tools/check_facades.mjs [name]`, and if it has `chimneys:` run
+  `python tools/bake_chimneys.py data/campus.json src/facades.js data/chimneys.json`.
+- All fronts were viewed in the browser. Night, snow, colour by type, point cloud and clicking were tested again afterwards.
+- `web-prototype/src/terrace.js` is Foellinger's stone terrace. Left out: the diamond lines in its paving, seen only in Street View.
+- Best source for more: https://uihistories.library.illinois.edu/virtualtour/ (several photos per building, but none newer than about 2006).
+- Big buildings still plain for lack of a photo: ECE, Sidney Lu, Holonyak MNTL, IGB, NCSA, Newman Hall's tower, Ikenberry dining, Architecture,
+  Wohlers, Art & Design, Siebel Center for Design, Materials Research Lab, Illini Union Bookstore. Partly done: Loomis, Siebel, Law, McKinley (plain).
+- Also no usable photo, so still plain: Hendrick House, Presby Hall, VUE, Smile, Rive, South 3rd Lofts, Gregory Place, Nugent, Bankier,
+  901 Western and unnamed small houses. Also plain: the podium of 309 Green, the north block of Octave, three sides of Seven07.
+
+## Look (changed 2026-12-29)
+- Aim: the soft, sunny, hazy feel of the "Late for Class" video, but realistic and without its idea or assets.
+- The model view uses AgX tone mapping (`look.js`); photo and point views keep Neutral. Contrast and colour are put back in the lens grade (`style.js`).
+- Tree outlines are ragged because the leaf shader drops pixels where a clump turns away from the eye (`trees.js`). No extra triangles.
+- Haze starts near the subject and fades to `sky.userData.mist()`. Clouds are heaped 3D noise in `sky.js`.
+- Light (`main.js`, `skylight.js`): strong warm sun, shade lit by a panorama of our own sky (also mirrored in the glass) plus a soft neutral fill. Opens at 6 PM.
+  The old indoor "RoomEnvironment", strong fill and near haze made everything flat and toy-like; so did bricks drawn 4x too big. Don't bring them back.
+- Roofs (`tools/roof_planes.py`): planes instead of a draped mesh. 963 of 965 scanned roofs; two tiny sheds keep the draped one. Nearly flat buildings drop
+  small stray slopes (smeared steps, solar panels). If a roof looks wrong, compare it with the 2023 aerial photo and add its decks to `tools/roof_hints.json`.
+- CIF: its mapped outline is the roof edge, so its walls stand 2.6 m inside it (an estimate from the photos).
+- Speed at 1.7 million pixels on this laptop: 15 to 17.5 ms per frame, about 57 to 68 fps.

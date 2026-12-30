@@ -103,12 +103,12 @@ export const PaintShader = {
 // Contrast-adaptive sharpening: sharpens soft edges, but less where contrast is already high (no halos).
 export const SharpenShader = {
   name: 'SharpenShader',
-  uniforms: { tDiffuse: { value: null }, resolution: { value: new THREE.Vector2(1, 1) }, sharpness: { value: 0.7 } },
+  uniforms: { tDiffuse: { value: null }, resolution: { value: new THREE.Vector2(1, 1) }, sharpness: { value: 0.7 }, guard: { value: 1 } },
   vertexShader: quad,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
     uniform vec2 resolution;
-    uniform float sharpness;
+    uniform float sharpness, guard;
     varying vec2 vUv;
     float Y(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
     void main() {
@@ -126,7 +126,7 @@ export const SharpenShader = {
       // Final guard on the displayed colours: no neon greens or cyans (green roofs, lawns, lit leaves).
       float hi = max(col.r, max(col.g, col.b)), lo = min(col.r, min(col.g, col.b));
       float sat = (hi - lo) / max(hi, 1e-4);
-      float greenish = smoothstep(0.02, 0.10, col.g - max(col.r, col.b * 0.9));
+      float greenish = guard * smoothstep(0.02, 0.10, col.g - max(col.r, col.b * 0.9));
       float limit = 0.38;
       float k = greenish * clamp((sat - limit) / max(sat, 1e-4), 0.0, 1.0);
       col = mix(col, vec3(Y(col)), k);
@@ -138,6 +138,55 @@ export const SharpenShader = {
       float n2 = fract(sin(dot(p, vec2(39.3468, 11.135))) * 24634.6345);
       col += (n1 + n2 - 1.0) / 255.0;
       gl_FragColor = vec4(col, 1.0);
+    }`,
+};
+
+// The lens for the tabletop model: shallow focus, like photographing a miniature up close, plus a gentle grade.
+// Each pixel is blurred by how far it is from the focus distance (the point you orbit around). Blurry pixels don't
+// smear over sharp ones in front of them: a neighbour only counts if its own blur is wide enough to reach here.
+export const LensShader = {
+  name: 'LensShader',
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null }, resolution: { value: new THREE.Vector2(1, 1) },
+    near: { value: 1 }, far: { value: 1000 }, focus: { value: 500 }, blur: { value: 5 }, useDepth: { value: 1 }, day: { value: 1 },
+  },
+  vertexShader: quad,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse, tDepth;
+    uniform vec2 resolution;
+    uniform float near, far, focus, blur, useDepth, day;
+    varying vec2 vUv;
+    float coc(vec2 uv) { // blur radius in pixels
+      if (useDepth < 0.5) return 0.0;
+      float z = texture2D(tDepth, uv).x;
+      if (z >= 0.99999) return 0.0; // the backdrop is already soft
+      float d = near * far / (far - z * (far - near));
+      return blur * resolution.y / 1080.0 * smoothstep(0.16, 0.95, abs(1.0 - focus / d));
+    }
+    void main() {
+      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      float r0 = coc(vUv), sum = 1.0;
+      if (r0 > 0.45) { // sharp pixels need no work at all
+        float turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
+        for (int i = 1; i <= 14; i++) { // golden-angle spiral
+          float k = sqrt(float(i) / 14.0), a = float(i) * 2.39996 + turn, r = k * (r0 + 0.5);
+          vec2 uv = vUv + vec2(cos(a), sin(a)) * r / resolution;
+          float w = smoothstep(r - 0.8, r + 0.8, coc(uv) + 0.35 * r0);
+          col += min(texture2D(tDiffuse, uv).rgb, vec3(4.0)) * w; sum += w;
+        }
+        col /= sum;
+      }
+      // Grade (still linear light): a touch of contrast, warm lights, cool shadows, and a soft vignette.
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, mix(0.80, 1.0, smoothstep(0.01, 0.12, l))); // the eye sees less colour in the dark
+      // AgX is low in contrast and colour; put some of both back, with warm lights and faintly blue shade.
+      bool sky = useDepth > 0.5 && texture2D(tDepth, vUv).x >= 0.99999;
+      col = max(mix(vec3(l), col, sky ? 1.0 + 0.6 * day * smoothstep(0.02, 0.2, l) : 1.0 + 0.20 * day), 0.0); col *= pow(max(l, 1e-4) / 0.24, mix(0.10, sky ? 0.22 : 0.27, day));
+      if (sky) col = mix(vec3(dot(col, vec3(0.2, 0.3, 0.5))) * vec3(0.42, 0.72, 1.55), col, mix(0.35, 1.0, day)); // AgX would tint a night sky purple
+      col *= mix(vec3(0.99, 1.0, 1.01), vec3(1.06, 1.0, 0.91), smoothstep(0.04, 0.55, l));
+      vec2 q = (vUv - 0.5) * vec2(1.05, 1.0);
+      col *= 1.0 - 0.18 * smoothstep(0.18, 0.75, dot(q, q) * 1.6);
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
     }`,
 };
 

@@ -3,6 +3,13 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addFacade, MAT } from './facade.js';
+import { buildingGeometry } from './roofs.js';
+import { LANDMARKS } from './landmarks.js';
+import { FACADES } from './facades.js';
+import { dress } from './facadekit.js';
+import CHIMNEYS from '../data/chimneys.json';
+import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
 // One color per building type, like an architect's massing model.
 export const CATEGORY_STYLE = {
@@ -38,82 +45,59 @@ function ringArea(flat) {
   return Math.abs(a / 2);
 }
 
-// Facades, drawn by the GPU instead of with textures, so they stay sharp at any zoom (the Living DC approach).
-// The building SHAPES and HEIGHTS are real data; the window pattern is representative: a regular grid sized by
-// building type, not each building's real windows. Per building the shader knows its height, type and storey height (aBuild).
-//   - a faint floor line every storey: height / floor count when the floor count is known, else every 3.5 m
-//   - windows only on whole floors that fit under the roof line; houses get small, spaced windows,
-//     larger buildings get wide window bands; parking decks get none
-//   - far away, the window grid melts into its average tone instead of shimmering
-//   - after sunset about a third of the windows light up warm (uNight), which the Storybook glow picks up
 const FLOOR = 3.5; // default storey height (m) when a building has no floor count
+/** On a pitched roof, level spots under 30 m² (ridges, valleys, dormer tops) take the sloped paint, not the flat-roof one. */
+function mergeSmallFlats(pos, part, start, count) {
+  const parent = new Map(), area = new Map();
+  const key = (j) => `${Math.round(pos[j * 3] * 10)},${Math.round(pos[j * 3 + 2] * 10)}`;
+  const find = (k) => { while (parent.get(k) !== k) { parent.set(k, parent.get(parent.get(k))); k = parent.get(k); } return k; };
+  let sloped = false;
+  const flats = [];
+  for (let j = start; j < start + count; j += 3) {
+    if (part[j] === 1) sloped = true;
+    if (part[j] !== 0) continue;
+    const ks = [key(j), key(j + 1), key(j + 2)];
+    for (const k of ks) if (!parent.has(k)) parent.set(k, k);
+    parent.set(find(ks[1]), find(ks[0])); parent.set(find(ks[2]), find(ks[0]));
+    flats.push([j, ks[0]]);
+  }
+  if (!sloped) return;
+  for (const [j, k] of flats) {
+    const [ax, az, bx, bz, cx, cz] = [0, 1, 2].flatMap((q) => [pos[(j + q) * 3], pos[(j + q) * 3 + 2]]);
+    area.set(find(k), (area.get(find(k)) ?? 0) + Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / 2);
+  }
+  for (const [j, k] of flats) if (area.get(find(k)) < 30) part[j] = part[j + 1] = part[j + 2] = 1;
+}
 
 /** Storey height for the facade: the building's height split over its floors, kept to a believable range. */
 export function storeyHeight(b) { return b.f ? Math.min(5.5, Math.max(2.8, b.h / b.f)) : FLOOR; }
-export const KIND = { residential: 0, parking: 2 }; // anything else: 1 (wide window bands)
-function addFacade(material) {
-  const uniforms = { uNight: { value: 0 }, uWindows: { value: 1 }, uSnow: { value: 0 } };
-  material.userData.facade = uniforms;
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        attribute vec3 aBuild;          // x: building height (m), y: kind, z: storey height (m)
-        varying vec3 vFacadePos;
-        varying vec2 vWallDir;
-        varying vec3 vBuild;
-        varying float vWall;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFacadePos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vWall = 1.0 - step(0.5, abs(objectNormal.y));
-        vWallDir = normalize(vec2(-objectNormal.z, objectNormal.x) + 1e-5); // along the wall, horizontally
-        vBuild = aBuild;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform float uNight;
-        uniform float uWindows;
-        uniform float uSnow;
-        varying vec3 vFacadePos;
-        varying vec2 vWallDir;
-        varying vec3 vBuild;
-        varying float vWall;
-        float facadeHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-        // Soft-edged 0..1 "inside [a, b]" with antialiasing width w.
-        float facadeBox(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float winMask = 0.0, winLit = 0.0;
-        if (vWall > 0.5) {
-          float storey = vBuild.z, y = vFacadePos.y, fy = y / storey;
-          float storeyPx = fwidth(fy);                                  // how big one storey is on screen
-          float near = 1.0 - smoothstep(0.12, 0.35, storeyPx);          // 1 close up, 0 far away
-          float band = 1.0 - smoothstep(0.0, max(storeyPx * 1.5, 0.07), fract(fy));
-          diffuseColor.rgb *= 1.0 - 0.12 * band * near;
-          float kind = vBuild.y, height = vBuild.x;
-          if (uWindows > 0.5 && kind < 1.5) {
-            bool house = kind < 0.5;
-            float spacing = house ? 3.4 : 2.2;                          // meters between window centers
-            float halfW = house ? 0.17 : 0.36;                          // window width, as a share of spacing
-            vec2 lo_hi = house ? vec2(0.30, 0.72) : vec2(0.22, 0.86);   // window bottom/top within a storey
-            float u = dot(vFacadePos.xz, vWallDir) / spacing;
-            float fu = fract(u), fl = floor(fy);
-            float wu = fwidth(u) * 0.75, wv = fwidth(fy) * 0.75;
-            float whole = step((fl + 1.0) * storey, height - 0.4) * step(0.0, fl); // full storey under the roof
-            float m = facadeBox(fu, 0.5 - halfW, 0.5 + halfW, wu) * facadeBox(fract(fy), lo_hi.x, lo_hi.y, wv);
-            float avg = 2.0 * halfW * (lo_hi.y - lo_hi.x);              // average coverage, used far away
-            winMask = mix(avg * 0.6, m, near) * whole;
-            winLit = step(facadeHash(vec3(floor(u), fl, floor(height * 13.0) + floor(vFacadePos.x * 0.05) + floor(vFacadePos.z * 0.05))), 0.34);
-          }
-          vec3 glass = mix(vec3(0.20, 0.25, 0.31), vec3(0.42, 0.50, 0.58), fract(fy) * 0.8); // sky reflection, lighter up top
-          diffuseColor.rgb = mix(diffuseColor.rgb, glass, winMask * 0.85);
-        } else {
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0), uSnow); // winter: snow on the roofs
-        }`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.3, winMask);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 1.4 * uNight * winMask * winLit;`);
-  };
-  return material;
+export const KIND = { residential: 0, parking: 2 }; // anything else: 1 (larger windows). 0 = house, 2 = no windows
+const kindOf = (b) => (b.c === 'residential' && b.h >= 14 ? 1 : KIND[b.c] ?? 1); // apartment blocks aren't houses
+
+/**
+ * One building's triangles: hand-modelled (landmarks.js), or its measured walls and roof, dressed with what a photo shows
+ * (facades.js) when there is one. The added pieces go after the walls; `plain` marks wall corners that get no pattern.
+ */
+function buildingPart(b, roof) {
+  const made = LANDMARKS[b.n]?.();
+  if (made) return made;
+  const spec = FACADES[b.n], base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
+  if (!spec) return base;
+  if (spec.wall) { b.wm = spec.wall; b.ws = 'photo'; }
+  if (spec.roof) b.rc = spec.roof;
+  const d = dress(spec, base, MAT[b.wm] ?? MAT.stucco, CHIMNEYS[b.n]), n = base.top.length, more = d.top.length;
+  const g = new THREE.BufferGeometry(), old = base.geometry.attributes;
+  const join = (a, extra) => { const out = new Float32Array(a.length + extra.length); out.set(a); out.set(extra, a.length); return new THREE.BufferAttribute(out, 3); };
+  g.setAttribute('position', join(old.position.array, d.pos)); g.setAttribute('normal', join(old.normal.array, d.nrm));
+  g.addGroup(0, base.roofCount, 0); g.addGroup(base.roofCount, n + more - base.roofCount, 1);
+  const plain = new Uint8Array(n);
+  for (const w of base.walls) if (d.seen.has(w)) plain.fill(1, w.start, w.end);
+  const p = g.attributes.position.array; // walls left out (open porches) shrink to nothing
+  for (const w of d.hidden) for (let k = w.start * 3; k < w.end * 3; k++) p[k] = p[w.start * 3 + (k % 3)];
+  const wall = base.wall.slice(), top = base.top.slice();
+  for (const v of d.wall) wall.push(v);
+  for (const v of d.top) top.push(v);
+  return { geometry: g, wall, top, roofCount: base.roofCount, plain, extra: { from: n, mats: d.mats, colors: d.colors, pane: d.pane } };
 }
 
 /** 0 by day, 1 at night: lights up the windows of the merged building mesh. */
@@ -123,88 +107,122 @@ export function setSnow(group, amount) { group.userData.merged.material.userData
 /** Show or hide the window pattern. */
 export function setWindows(group, on) { group.userData.merged.material.userData.facade.uWindows.value = on ? 1 : 0; }
 
-// Colors. Hex values are converted to linear light by three.js, which is what vertex colors expect.
-const WHITE_ROOF = new THREE.Color(0xf4f1ea), WHITE_WALL = new THREE.Color(0xe9e4da);
+// ---- Model paints ----
+// Roofs: eight paints, matched to the aerial photo per building by tools/bake_colors.py (rc = [flat, sloped] index).
+const ROOF_PAINT = [0x4d5159, 0x7d7e80, 0xc6c2b8, 0xa39782, 0xa85a3c, 0x67503f, 0x6f8f7e, 0x62778c]; // charcoal, grey, white, gravel, terracotta, brown, copper green, steel blue
+// Walls by material (wm). Several tones where a material varies; which one a building gets is only for variety.
+const WALL_PAINT = {
+  brick: [0xa0604e, 0x965747, 0xab6d58, 0x8f574b], buff: [0xcfae82, 0xc4a27a, 0xd8bd95], orange: [0xb87552], terra: [0xa3664c],
+  limestone: [0xcac2ae], sandstone: [0xb8a48e], concrete: [0xbdb8ad, 0xb0aca3], stucco: [0xdccfb6, 0xcfc2ac, 0xe0d8c8],
+  wood: [0xe6e1d4, 0xd9d2bf, 0xb7bfa6, 0xadbac2, 0xd8c39a, 0xc9b8a4],
+  whitepanel: [0xdde0e0], greypanel: [0x85878a], navypanel: [0x3a4155], bronzepanel: [0x7a7064], taupe: [0xa89e8f], // apartment towers (towers.js)
+};
+const linear = (hex) => new THREE.Color(hex);
+const ROOF_C = ROOF_PAINT.map(linear), WALL_C = Object.fromEntries(Object.entries(WALL_PAINT).map(([k, v]) => [k, v.map(linear)]));
 const TYPE_ROOF = {}, TYPE_WALL = {};
-for (const [cat, st] of Object.entries(CATEGORY_STYLE)) { TYPE_ROOF[cat] = new THREE.Color(st.roof); TYPE_WALL[cat] = new THREE.Color(st.wall); }
+for (const [cat, st] of Object.entries(CATEGORY_STYLE)) { TYPE_ROOF[cat] = linear(st.roof); TYPE_WALL[cat] = linear(st.wall); }
+const hash = (i) => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
 
 /**
  * Buildings, drawn fast: every building is merged into ONE mesh, so the GPU draws the whole town in a single call
  * (instead of ~6 calls per building for view, shadow and AO). Each building also keeps its own invisible mesh
  * ("stand-in") in the returned group: clicking, hovering, search and the info panel use those, and the selected
  * building's stand-in is shown with the highlight material on top of the merged mesh.
+ * `roofs` holds the measured roof shapes (see roofs.js); buildings without one get a flat top at their height.
  */
-export function buildBuildings(data) {
+export function buildBuildings(data, roofs) {
   const group = new THREE.Group();
   group.name = 'buildings';
   const standInMaterial = new THREE.MeshBasicMaterial();
-  const geoms = [];
-
-  for (const b of data.buildings) {
-    const geom = new THREE.ExtrudeGeometry(ringsToShape(b.r), { depth: b.h, bevelEnabled: false });
-    geom.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geom, standInMaterial);
+  const parts = data.buildings.map((b, i) => buildingPart(b, roofs[i]));
+  const total = parts.reduce((s, p) => s + p.top.length, 0);
+  const pos = new Float32Array(total * 3), nrm = new Float32Array(total * 3), build = new Float32Array(total * 4), wall = new Float32Array(total * 3);
+  const owner = new Uint16Array(total), part = new Uint8Array(total); // which building, and 0 roof / 1 sloped roof / 2 wall
+  const own = new Float32Array(total * 3).fill(-1); // hand-modelled parts bring their own colours
+  const pane = new Float32Array(total * 4); // rows of windows, see facade.js
+  let v = 0;
+  data.buildings.forEach((b, i) => {
+    const { geometry, wall: w, top, roofCount, mats, colors, plain, extra } = parts[i], n = top.length, N = geometry.attributes.normal.array;
+    const mesh = new THREE.Mesh(geometry, standInMaterial);
     mesh.visible = false; // never drawn unless selected; raycasting still finds it
     // f floors at/above ground (fs: uiuc|web|osm|est), fb below ground, fg: count includes a ground floor,
-    // hs: where the height comes from (lidar|osm|web|floors|overture), y: year built, id: UIUC building number
+    // hs: where the height comes from (lidar|osm|web|floors|overture), y: year built, id: UIUC building number,
+    // wm/ws: wall material and its source (osm|web|typ), rs: roof colour source (photo|typ)
     mesh.userData = { name: b.n, height: b.h, category: b.c, kind: b.k, area: ringArea(b.r[0]),
       floors: b.f ?? null, floorsSource: b.fs ?? null, below: b.fb ?? 0, groundFloor: !!b.fg,
-      heightSource: b.hs ?? 'overture', year: b.y ?? null, uiucId: b.id ?? null };
+      heightSource: b.hs ?? 'overture', year: b.y ?? null, uiucId: b.id ?? null,
+      roofMeasured: !!roofs[i], roofColor: b.rs ?? 'typ', wall: b.wm ?? null, wallSource: b.ws ?? 'typ', modelled: !!mats, facade: FACADES[b.n] && !mats ? b.n : null, same: FACADES[b.n]?.same };
     group.add(mesh);
-    geoms.push(geom);
-  }
+    pos.set(geometry.attributes.position.array, v * 3); nrm.set(N, v * 3); owner.fill(i, v, v + n);
+    const storey = b.f && b.fs !== 'est' ? storeyHeight(b) : 0, kind = kindOf(b), mat = MAT[b.wm] ?? MAT.stucco, seed = hash(i);
+    for (let k = 0; k < n; k++) {
+      const up = N[k * 3 + 1], j = v + k, isWall = k >= roofCount, f = k - (k % 3);
+      // A steep "roof" face at least 4 m tall is a step between two levels: painted like a wall (an exactly upright one from 1.4 m). Smaller ones (dormers,
+      // chimneys, roof equipment) keep the roof's colour.
+      const step = !isWall && up < 0.4 && Math.max(top[f], top[f + 1], top[f + 2]) - Math.min(top[f], top[f + 1], top[f + 2]) > (up < 0.02 ? 1.4 : 4);
+      part[j] = isWall || step ? 2 : up < 0.975 ? 1 : 0;
+      build[j * 4] = top[k]; build[j * 4 + 1] = step ? 2 : kind; build[j * 4 + 2] = storey;
+      build[j * 4 + 3] = part[j] === 2 ? mat : part[j] ? MAT.sloped : MAT.flat;
+      wall[j * 3] = step ? pos[j * 3] + pos[j * 3 + 2] : w[k * 2]; wall[j * 3 + 1] = w[k * 2 + 1]; wall[j * 3 + 2] = seed;
+    }
+    // The three corners of a face must agree on what the face is, or patterns would blend across it.
+    for (let k = 0; k < roofCount; k += 3) {
+      const j = v + k, p = Math.min(part[j], part[j + 1], part[j + 2]) === 2 ? 2 : Math.min(2, Math.round((part[j] + part[j + 1] + part[j + 2]) / 3)) === 0 ? 0 : 1;
+      for (let q = 0; q < 3; q++) part[j + q] = p;
+    }
+    if (mats) {
+      own.set(colors, v * 3);
+      for (let k = 0; k < n; k++) { part[v + k] = mats[k] >= MAT.flat ? 0 : 2; build[(v + k) * 4 + 1] = 2; build[(v + k) * 4 + 3] = mats[k]; }
+    }
+    mergeSmallFlats(pos, part, v, roofCount);
+    for (let j = v; j < v + roofCount; j++) { build[j * 4 + 1] = part[j] === 2 ? 2 : kind; build[j * 4 + 3] = part[j] === 2 ? mat : part[j] ? MAT.sloped : MAT.flat; }
+    if (plain) for (let k = 0; k < plain.length; k++) if (plain[k]) build[(v + k) * 4 + 1] = 2;
+    if (extra) {
+      const e = v + extra.from;
+      own.set(extra.colors, e * 3); pane.set(extra.pane, e * 4);
+      for (let k = 0; k < extra.mats.length; k++) { part[e + k] = extra.mats[k] >= MAT.flat ? 0 : 2; build[(e + k) * 4 + 1] = 2; build[(e + k) * 4 + 3] = extra.mats[k]; }
+    }
+    v += n;
+  });
 
   // The merged mesh, with a color per vertex so walls, roofs and building types can differ without extra draws.
-  const merged = mergeGeometries(geoms.map((g) => { const c = g.clone(); c.clearGroups(); return c; }));
-  const owner = new Uint16Array(merged.attributes.position.count); // which building each vertex belongs to
-  let v = 0;
-  geoms.forEach((g, i) => { owner.fill(i, v, v + g.attributes.position.count); v += g.attributes.position.count; });
-  merged.setAttribute('color', new THREE.BufferAttribute(new Float32Array(owner.length * 3), 3));
-  const build = new Float32Array(owner.length * 3); // per vertex: its building's height, kind and storey height, for the facade shader
-  const storeys = data.buildings.map(storeyHeight);
-  for (let i = 0; i < owner.length; i++) {
-    const b = data.buildings[owner[i]];
-    build[i * 3] = b.h; build[i * 3 + 1] = KIND[b.c] ?? 1; build[i * 3 + 2] = storeys[owner[i]];
-  }
-  merged.setAttribute('aBuild', new THREE.BufferAttribute(build, 3));
-  const mesh = new THREE.Mesh(merged, addFacade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })));
+  const merged = new THREE.BufferGeometry();
+  const attr = (name, arr, size) => merged.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  attr('position', pos, 3); attr('normal', nrm, 3); attr('aBuild', build, 4); attr('aWall', wall, 3); attr('aPane', pane, 4); attr('color', new Float32Array(total * 3), 3);
+  const mesh = new THREE.Mesh(merged, addFacade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })));
   mesh.name = 'buildings-merged';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.userData = { owner, categories: data.buildings.map((b) => b.c) };
+  mesh.userData = { owner, part, own, buildings: data.buildings };
   group.userData.merged = mesh;
-  paint(mesh, 'white');
+  paint(mesh, 'painted');
   return group;
 }
 
-// Walls are faces whose normal points sideways; roofs (caps) point up.
+// 'painted': real roof colours and wall materials. 'type': one plain colour per building type.
 function paint(mesh, mode) {
-  const { owner, categories } = mesh.userData;
-  const col = mesh.geometry.attributes.color, nrm = mesh.geometry.attributes.normal;
+  const { owner, part, own, buildings } = mesh.userData, col = mesh.geometry.attributes.color;
+  let last = -1, wall, roofs;
   for (let i = 0; i < owner.length; i++) {
-    const wall = Math.abs(nrm.getY(i)) < 0.5, cat = categories[owner[i]];
-    const c = mode === 'type' ? (wall ? TYPE_WALL[cat] : TYPE_ROOF[cat]) : (wall ? WHITE_WALL : WHITE_ROOF);
+    if (owner[i] !== last) {
+      const b = buildings[last = owner[i]], walls = WALL_C[b.wm] ?? WALL_C.stucco;
+      wall = mode === 'type' ? TYPE_WALL[b.c] : walls[Math.floor(hash(last + 0.5) * walls.length)];
+      roofs = mode === 'type' ? [TYPE_ROOF[b.c], TYPE_ROOF[b.c]] : (b.rc ?? [2, 2]).map((k) => ROOF_C[k]);
+    }
+    if (mode !== 'type' && own[i * 3] >= 0) { col.setXYZ(i, own[i * 3], own[i * 3 + 1], own[i * 3 + 2]); continue; }
+    const c = part[i] === 2 ? wall : roofs[part[i]];
     col.setXYZ(i, c.r, c.g, c.b);
   }
   col.needsUpdate = true;
+  mesh.material.userData.facade.uPaint.value = mode === 'type' ? 0 : 1;
 }
 
-/** Switch the buildings to 'white', 'type' (colors) or 'hidden' (Realistic view: still clickable, not drawn). */
+/** Switch the buildings to 'painted', 'type' (colors) or 'hidden' (Realistic view: still clickable, not drawn). */
 export function setColorMode(group, mode) {
   const m = group.userData.merged;
   m.material.visible = mode !== 'hidden';
   m.castShadow = mode !== 'hidden';
   if (mode !== 'hidden') paint(m, mode);
-}
-
-/** Thin dark outlines on every building corner, merged into one object (one draw call), like a drawn model. */
-export function buildEdges(group) {
-  const geoms = group.children.map((m) => new THREE.EdgesGeometry(m.geometry, 30)); // 30° = only real corners
-  const lines = new THREE.LineSegments(mergeGeometries(geoms),
-    new THREE.LineBasicMaterial({ color: 0x2e2e2e, transparent: true, opacity: 0.5 }));
-  for (const g of geoms) g.dispose();
-  lines.name = 'edges';
-  return lines;
 }
 
 // A polyline becomes a flat ribbon of quads, `width` meters wide, lying at height y.
@@ -245,40 +263,134 @@ function flatMesh(geom, color, order) {
   return m;
 }
 
-/** Ground layers: base disc, grass, water, roads, paths, rail. Each is a named mesh so it can be toggled. */
-export function buildGround(data) {
-  const layers = {};
-  const R = data.radius;
+// Little additions to the standard material for the hand-made surfaces. `code` runs where the surface colour is known;
+// it can use vG (world position in meters), mpp (meters per pixel) and the noise functions.
+export function crafted(params, code, uniforms = {}, rough = '') {
+  const m = new THREE.MeshStandardMaterial(params);
+  m.userData.uniforms = uniforms;
+  m.customProgramCacheKey = () => code + rough; // three.js would otherwise reuse the first crafted shader for all of them
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vG; ${Object.keys(uniforms).map((k) => `uniform ${uniforms[k].type} ${k};`).join(' ')}
+        float gh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { float mpp = max(length(fwidth(vG.xz)), 1e-4); ${code} }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        ${rough}`);
+  };
+  return m;
+}
+// Flocked lawn: broad patches of tone plus a fine fibre speckle close up.
+const LAWN = /* glsl */`
+  float flock = gn(vG.xz * 3.1) * (1.0 - smoothstep(0.1, 0.35, mpp)) + 0.5 * smoothstep(0.1, 0.35, mpp);
+  float patchy = gn(vG.xz * 0.035) * 0.6 + gn(vG.xz * 0.17 + 9.0) * 0.4;
+  vec3 lawnTone = vec3(1.0 + 0.34 * (patchy - 0.5) + 0.34 * (flock - 0.5));
+  lawnTone.r *= 1.0 + 0.30 * (patchy - 0.5);
+  { // blades of grass, close up only
+    float close = 1.0 - smoothstep(0.02, 0.09, mpp);
+    if (close > 0.0) { vec2 q = vG.xz + 0.12 * vec2(gn(vG.xz * 2.0), gn(vG.zx * 2.0 + 5.0)); lawnTone *= 1.0 + close * 0.55 * (gn(q * vec2(21.0, 6.0)) * 0.6 + gn(q.yx * vec2(17.0, 5.0) + 3.0) * 0.4 - 0.5); }
+  }`;
 
-  const base = new THREE.Mesh(new THREE.CircleGeometry(R, 128).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0xe0dbcf, roughness: 1 }));
+/** Reads data/ground.bin.gz (tools/bake_ground.py): where the aerial photo shows plants (white) or paving (black). */
+function greenMap(bytes) {
+  const raw = gunzipSync(bytes), v = new DataView(raw.buffer, raw.byteOffset), n = v.getUint32(4, true);
+  const t = new THREE.DataTexture(raw.slice(12, 12 + n * n), n, n, THREE.RedFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8;
+  t.needsUpdate = true;
+  return { texture: t, half: v.getFloat32(8, true) };
+}
+
+/** Ground layers: base disc (paving and lawns from the aerial photo), mapped grass, water, roads, paths, rail. */
+export function buildGround(data, green) {
+  const layers = {};
+  const R = data.radius, map = greenMap(green);
+
+  const uniforms = { uGreen: { type: 'sampler2D', value: map.texture }, uHalf: { type: 'float', value: map.half }, uLawn: { type: 'vec3', value: new THREE.Color(0x6f8f4e) } };
+  const base = new THREE.Mesh(new THREE.CircleGeometry(R, 256).rotateX(-Math.PI / 2), crafted({ color: 0xb2ada2, roughness: 1 }, `${LAWN}
+    float g = texture2D(uGreen, vG.xz / (2.0 * uHalf) + 0.5).r, e = clamp(mpp * 0.35, 0.06, 0.4);
+    float isLawn = smoothstep(0.5 - e, 0.5 + e, g + 0.10 * (gn(vG.xz * 0.6) - 0.5));
+    vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp)));
+    diffuseColor.rgb = mix(paving, uLawn * lawnTone, isLawn);`, uniforms));
   base.receiveShadow = true;
+  base.userData.lawn = uniforms.uLawn.value;
   layers.base = base;
 
   layers.grass = flatMesh(flatShapes(data.grass, 0.05), 0xa2c487, 1);
+  const swap = (mesh, code, rough, extra = {}) => {
+    const old = mesh.material;
+    mesh.material = crafted({ color: old.color, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: old.polygonOffsetFactor, polygonOffsetUnits: old.polygonOffsetUnits, ...extra }, code, {}, rough);
+    old.dispose();
+  };
+  swap(layers.grass, `${LAWN} diffuseColor.rgb *= lawnTone;`);
   const water = mergeGeometries([flatShapes(data.water, 0.1),
     ...data.streams.map((l) => ribbon(l, 5, 0.1))].filter((g) => g.attributes.position));
-  layers.water = flatMesh(water, 0x5b9fc4, 2);
+  layers.water = flatMesh(water, 0x2f6474, 2);
+  swap(layers.water, 'diffuseColor.rgb *= 0.85 + 0.3 * gn(vG.xz * 0.05);', '', { roughness: 0.12 }); // cast resin
 
-  const byType = { road: [], path: [], rail: [] };
-  for (const r of data.roads) byType[r.t].push(ribbon(r.p, r.w, 0.15));
-  layers.roads = flatMesh(mergeGeometries(byType.road), 0x84878c, 3);
-  layers.paths = flatMesh(mergeGeometries(byType.path), 0xf3ead7, 4);
-  if (byType.rail.length) layers.rail = flatMesh(mergeGeometries(byType.rail), 0x7a5a45, 4);
+  // Roads: a pale kerb a little wider than the road goes underneath, then the asphalt. Corners are filled with discs.
+  const byType = { road: [], path: [], rail: [] }, kerbs = [];
+  for (const r of data.roads) {
+    byType[r.t].push(ribbon(r.p, r.w, 0.15), ...(r.w >= 3 && r.t !== 'rail' ? joints(r.p, r.w, 0.15) : []));
+    if (r.t === 'road') kerbs.push(ribbon(r.p, r.w + 1.1, 0.12), ...joints(r.p, r.w + 1.1, 0.12));
+  }
+  layers.kerbs = flatMesh(mergeGeometries(kerbs), 0xb5ad9e, 3);
+  layers.roads = flatMesh(mergeGeometries(byType.road), 0x54575e, 5);
+  swap(layers.roads, 'diffuseColor.rgb *= 1.0 + 0.20 * (gn(vG.xz * 0.12) - 0.5) + 0.16 * (gn(vG.xz * 2.2) - 0.5) * (1.0 - smoothstep(0.12, 0.45, mpp));');
+  layers.paths = flatMesh(mergeGeometries(byType.path), 0xd0cbc0, 6);
+  swap(layers.paths, 'diffuseColor.rgb *= 1.0 + 0.12 * (gn(vG.xz * 0.3) - 0.5) + 0.14 * (gn(vG.xz * 3.7) * 0.6 + gn(vG.xz * 13.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.03, 0.2, mpp));');
+  if (byType.rail.length) layers.rail = flatMesh(mergeGeometries(byType.rail), 0x6d5748, 6);
 
   for (const [name, m] of Object.entries(layers)) m.name = name;
   return layers;
 }
 
-/** The wooden table the model sits on, slightly bigger than the campus circle. */
+// Round discs on the inner points of a line, so wide ribbons don't show notches where they bend.
+function joints(flat, width, y) {
+  const out = [], r = width / 2, K = 10;
+  for (let i = 2; i + 3 < flat.length; i += 2) {
+    const pos = [];
+    for (let k = 0; k < K; k++) {
+      const a = (k / K) * 6.2832, b = ((k + 1) / K) * 6.2832;
+      pos.push(flat[i], y, flat[i + 1], flat[i] + Math.cos(b) * r, y, flat[i + 1] + Math.sin(b) * r, flat[i] + Math.cos(a) * r, y, flat[i + 1] + Math.sin(a) * r);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    out.push(g);
+  }
+  return out;
+}
+
+/**
+ * The walnut planning table the model sits on: the model's bevelled plinth and a thin wooden rim, so the campus fills
+ * nearly the whole table. The rim is just wide enough for the edge buildings, which reach up to 37 m past the circle.
+ */
 export function buildTable(radius) {
   const group = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 0.6 });
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.06, radius * 1.06, 40, 128), wood);
-  top.position.y = -20.05;
+  const grain = (along) => `
+    vec2 w = ${along}; float rings = gn(vec2(w.x * 0.004, w.y * 0.075) + 3.0) * 6.0;
+    float line = 0.5 + 0.5 * sin(6.2832 * (rings + 0.25 * gn(w * vec2(0.02, 0.5))));
+    float board = gh(vec2(floor(w.y / 92.0), 4.0));
+    diffuseColor.rgb *= (0.74 + 0.34 * board) * (1.0 - 0.34 * line * (0.4 + 0.6 * gn(w * vec2(0.006, 0.05))));
+    diffuseColor.rgb *= 1.0 + 0.22 * (gn(w * vec2(0.05, 1.4)) - 0.5) * (1.0 - smoothstep(1.0, 4.0, mpp));
+    diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.0 + mpp, abs(fract(w.y / 92.0 + 0.5) - 0.5) * 92.0));`; // joints between boards
+  const wood = crafted({ color: 0x7a4f33, roughness: 0.42 }, grain('vG.xz'));
+  const R1 = radius * 1.05;
+  const profile = (pts) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)).reverse(), 192);
+  const top = new THREE.Mesh(profile([[0, -5], [R1 - 10, -5], [R1 - 3, -7], [R1, -12], [R1, -46], [R1 - 5, -54], [0, -54]]), wood);
   top.receiveShadow = true;
-  const leg = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.15, radius * 0.25, 700, 48), wood);
-  leg.position.y = -390;
-  group.add(top, leg);
+  // The model's own edge: a painted plinth with a small bevel, like the base board of a museum model.
+  const edge = new THREE.Mesh(profile([[radius - 0.2, 0], [radius + 2, -0.4], [radius + 5, -2], [radius + 5, -6]]),
+    new THREE.MeshStandardMaterial({ color: 0x19284a, roughness: 0.55 }));
+  edge.receiveShadow = true; edge.castShadow = true;
+  const legWood = crafted({ color: 0x5f3d28, roughness: 0.5 }, grain('vG.xz')); legWood.fog = false; // haze would make it look see-through
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.3, 700, 64).translate(0, -404, 0), legWood);
+  group.add(top, edge, leg);
+  group.userData = { wood, edge, legWood };
   return group;
 }
