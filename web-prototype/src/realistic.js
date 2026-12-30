@@ -197,6 +197,8 @@ export function createRealistic({ renderer, camera, lat, lon, box, creditsEl, tr
   const seen = new THREE.Vector3(), look = new THREE.Quaternion();
   return {
     group, status,
+    /** Still fetching or preparing photo tiles, so the picture will change. */
+    get busy() { return !!tiles && status.state !== 'failed' && (tiles.isLoading || pending.size > 0); },
     /** Start loading (once). Later calls do nothing, unless the last try failed. */
     load() {
       if (!token || status.state === 'loading' || status.state === 'ready') return;

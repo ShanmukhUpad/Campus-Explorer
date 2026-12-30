@@ -4,3 +4,6 @@
 
 # Downloaded lidar points (re-created by tools/measure_lidar.py)
 web-prototype/tools/.cache/
+
+# Python leftovers
+__pycache__/

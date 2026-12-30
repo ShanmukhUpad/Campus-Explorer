@@ -19,6 +19,9 @@ inside it), so it works offline with no server. The one exception is the lidar p
 - **Hands and Wii Remote:** the hand button turns on hand control (webcam; the picture is never shown and never leaves the browser) or connects a Wii
   Remote (Chrome or Edge; a sensor bar makes it a true pointer). Both move a pointer that does what the mouse does. With hands, the pointer sits where your fingertip covers the screen; a 20-second setup
   (point at nine dots, pinch twice) makes that exact for your camera, screen and hand. Keep the hand about a forearm from the screen: closer, the camera can't see it. "Practice" measures how well it works.
+- **Walk:** press the walking figure, then click a spot (or a building). You stand there at eye height: WASD or arrows walk, Shift runs, dragging looks around, Esc goes back.
+  Walls stop you, also those of buildings you moved or added, and Today / Plan works while you stand there. On a phone there is a stick to walk with.
+- **Bus routes:** 18 lines and 225 stops from OpenStreetMap. A street's card lists its routes, and removing the street says which need a detour.
 - **Find a building:** type a name and the camera flies there.
 - **Shadow study:** a time slider and date picker move the sun to the correct position for Champaign. "June 21" jumps to the longest day.
 - **Measure:** click two points to get the straight-line distance, distance along the ground and height difference.
@@ -59,7 +62,15 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | `src/sky.js` | The sky, a shader on a big sphere: blue by day, orange toward the sun at sunset, stars and a moon with its real phase at night. Follows the date and time sliders. Clouds and stars are decoration. |
 | `src/skylight.js` | Light from the sky: the sky dome is photographed into a small panorama whenever the sun moves; it lights the shade and is mirrored in the windows. |
 | `src/look.js` | How the frame looks. The image goes through a chain of passes: draw the scene, **ambient occlusion** (GTAO: darkens corners so things feel solid), then the lens (model) or paint and ink (photo view), glow, tone mapping and sharpening. |
-| `src/trees.js` | 9,728 trees in four crown shapes (round, oval, spreading, conifer), bare in winter. **InstancedMesh** draws thousands of copies of one shape in one call, and far trees use simpler shapes (level of detail). |
+| `src/walk.js`, `src/keys.js` | Walk mode: what is solid, how high the ground is, the way down and back. |
+| `src/grass.js` | Blades of grass around the viewer, only where the aerial photo shows lawn. |
+| `src/paving.js` | Paths, drives and kerbs: joins map pieces into long lines and cuts them into slabs. |
+| `src/signs.js`, `src/morrow.js` | Building signs, and the Morrow Plots with their hedge, crops and signs. |
+| `src/buses.js`, `src/plan/busgeo.js` | The bus routes layer. |
+| `src/pieces.js` | Cuts the merged buildings into pieces, so those out of view are not drawn. |
+| `tools/bake_signs.py`, `tools/bake_buses.py` | Run last, after the streets. Save `data/signs.json` and `data/buses.json`; bus routes, stops and entrances come from OpenStreetMap. |
+| `tools/check_walk.mjs`, `check_grass.mjs`, `check_paving.mjs`, `check_signs.mjs`, `check_buses.mjs` | Check walking (never inside a building), grass (never on paving), slabs and kerbs, signs and bus lines. |
+| `src/trees.js` | 9,836 trees in four crown shapes (round, oval, spreading, conifer), bare in winter. **InstancedMesh** draws thousands of copies of one shape in one call, and far trees use simpler shapes (level of detail). |
 | `tools/fetch_uiuc_floors.py` | Run once. Downloads the official floor list of every University building near the Quad from UIUC Facilities & Services (the Archibus data behind facilityaccessmaps.fs.illinois.edu), plus ownership from the F&S building list. Saves `data/uiuc_floors.json`. |
 | `tools/fetch_osm_levels.py` | Run once. Downloads current OpenStreetMap building footprints with their `building:levels` / `height` tags (Overpass API). Saves `data/osm_buildings.json`. |
 | `tools/measure_lidar.py` | Run once. Measures every building's height from the USGS 3DEP lidar scan of Champaign-Urbana (April 2019): roof points inside the footprint minus the ground around it. Notices buildings that were not finished yet in 2019. Saves `data/lidar_heights.json` (downloaded points are cached in `tools/.cache/`). |
@@ -72,7 +83,7 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | `tools/bake_colors.py` | Run after the roofs. Matches each roof to one of eight paints using a USGS/USDA aerial photo, and sets the wall material: published source or OpenStreetMap tag, otherwise a typical one for the building type (labelled as such). |
 | `tools/materials_lookup.csv` | Hand-checked wall materials of notable buildings, each with its source URL. |
 | `tools/fetch_naip.py` | Run once per year needed (2019, 2023 and 2025). Downloads the campus part of a USGS/USDA aerial photo. |
-| `tools/bake_lidar_trees.py` | Run after `fetch_naip.py`. Finds treetops in the lidar scan (position, height, crown width), then keeps only those whose crown is visible in both the 2023 and 2025 photos, judged by a small classifier. Adds the species from OpenStreetMap where a mapped tree matches. Saves `data/trees_lidar.bin.gz`. |
+| `tools/bake_lidar_trees.py` | Run after `fetch_naip.py`. Finds treetops in the lidar scan (position, height, crown width), then keeps only those whose crown is visible in both the 2023 and 2025 photos, judged by a small classifier. Shadow is not a crown: where a building's shadow falls (from the sun's position on that day) the photo has no say. Crowns without a top of their own are added, and `GONE` lists felled trees checked by eye. Adds the species from OpenStreetMap where a mapped tree matches. Saves `data/trees_lidar.bin.gz`. |
 | `tools/bake_ground.py` | Run once. Marks lawn versus paving from the aerial photo (plants reflect a lot of near-infrared light). Saves `data/ground.bin.gz`. |
 | `tools/bake_chimneys.py` | Run when a front lists chimneys. Finds their real height in the lidar scan. Saves `data/chimneys.json`. |
 | `tools/bake_creek.py` | Run after `bake_ground.py`. Measures the creek's valley in the lidar scan and saves `data/creek.bin.gz`. Only open stretches: elsewhere the creek runs in a pipe and is not drawn. |
@@ -103,6 +114,8 @@ data (© OpenStreetMap contributors, ODbL).
 Building fronts: drawn by eye from photos on Wikimedia Commons, in the University Library's Virtual Campus Tour and on owners', architects' and builders' pages. The photos are not copied;
 each is credited in `data/facade_photos.json` and on the building's info card.
 
+Bus routes and stops: OpenStreetMap. Building signs: names and addresses from the University's building list; places and sizes are
+estimates; font Source Sans 3 (SIL Open Font License). The Block I is a trademark of the University of Illinois. This is not an official University site.
 Streets: OpenStreetMap; street outlines and zoning: City of Champaign GIS open data; traffic counts: Illinois Department of Transportation.
 Hand and eye finding: MediaPipe Hand Landmarker and BlazeFace short-range face detector (`@mediapipe/tasks-vision`, Apache 2.0), served from our own site.
 316 Healey: outline from the 2025 aerial photo, height worked out from its floors.
@@ -130,9 +143,9 @@ To refresh: `python tools/fetch_uiuc_floors.py data/uiuc_floors.json`, `python t
 `python tools/enrich_buildings.py data/campus.json`. After re-running `bake_campus.py`, run all of them again.
 Then rebuild the look, in this order (each script's header shows its arguments): `bake_roofs.py` → `bake_colors.py` →
 `bake_lidar_trees.py` → `bake_ground.py` → `bake_creek.py`, `bake_hollows.py`, `bake_chimneys.py`, `bake_pointcloud.py`.
-Streets: `fetch_streets.py` → `bake_streets.py`, `bake_zoning.py`. Last: `bake_outside.py`.
+Streets: `fetch_streets.py` → `bake_streets.py`, `bake_zoning.py`. Last: `bake_signs.py`, `bake_buses.py`, `bake_outside.py`.
 After moving the edges in `tools/area.py`, start at the very beginning: download the Overture files for the new box (command in `bake_campus.py`),
-then all of the above, then the five `tools/check_*.mjs`.
+then all of the above, then the ten `tools/check_*.mjs`.
 
 ## How this maps to the headset version
 The same ideas carry over to Unity: the info panel becomes a floating panel, mouse clicks become a pinch, OrbitControls

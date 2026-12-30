@@ -11,9 +11,10 @@ import { createHandSetup } from './handsetup.js';
 const $ = (id) => document.getElementById(id);
 const DOING = { none: 'Show a hand', open: 'Open hand: moves the map', point: 'Pointing', grip: 'Holding', 'both-open': 'Two hands: zoom and turn', 'both-grip': 'Two hands: twist and stretch' };
 
-/** view: { pan(dx, dy) in screens, push(x, y, dt), zoom(k), orbit(across, down), home() } */
+/** view: { pan(dx, dy) in screens, push(x, y, dt), zoom(k), orbit(across, down), home() }. While walking, view.walk has the same and is used instead. */
 export function createRemotes({ pointer, canvas, hover, unhover, view, editor }) {
   const cursor = createCursor({ pointer, canvas, hover, unhover }), rules = createGestures(), px = (o) => [o.x * innerWidth, o.y * innerHeight];
+  const now = () => view.walk ?? view;
   let hand = null, wasIn = false, twistOn = false, growOn = false, push = null;
   const badge = (text, ok) => { $('hand-badge').hidden = !text; $('hand-badge').textContent = text; $('hand-badge').classList.toggle('off', !ok); };
 
@@ -23,7 +24,7 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
     if (setup.on) { push = null; if (cursor.src === 'hand') cursor.hide(); wasIn = false; setup.feed(t); return; }
     push = g.push;
     if (g.hands) { if (!wasIn) cursor.show('hand'); wasIn = true; } else if (!cursor.down && wasIn && !rules.tracks.length) { wasIn = false; cursor.hide(); }
-    badge(!g.hands ? DOING.none : g.unseen ? 'Fingertip out of the camera\u2019s view: move your hand back' : DOING[g.mode], g.hands > 0 && !g.unseen);
+    badge(!g.hands ? DOING.none : g.unseen ? 'Fingertip out of the camera\u2019s view: move your hand back' : view.walk && g.mode === 'open' ? 'Open hand: looks around' : DOING[g.mode], g.hands > 0 && !g.unseen);
     if (cursor.src !== 'hand') return;
     const [x, y] = px(g);
     if (g.release) cursor.release();
@@ -39,9 +40,9 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
       if (item) { cursor.aim(x, y); return; } // a handle: just keeps being pulled
       if (cursor.down) cursor.cancel(); // nothing in them: the same as two open hands
     }
-    if (g.pan) view.pan(...g.pan);
-    if (g.zoom !== 1) view.zoom(g.zoom);
-    if (g.orbit || g.tilt) view.orbit(g.orbit * 2.6, g.tilt * 1.5);
+    if (g.pan) now().pan(...g.pan);
+    if (g.zoom !== 1) now().zoom(g.zoom);
+    if (g.orbit || g.tilt) now().orbit(g.orbit * 2.6, g.tilt * 1.5);
   }
   const hands = createHands({ onFrame: frame, onState(state, text) {
     const on = state !== 'off'; $('hand-on').checked = on; $('hand-note').textContent = text; $('hand-note').classList.toggle('bad', !on && !!text); lamp();
@@ -81,10 +82,10 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
     }
     if (off(BUTTON.a)) cursor.release();
     if (edge(BUTTON.b)) drag = [x, y];
-    if (buttons & BUTTON.b && drag) { view.pan((x - drag[0]) / innerWidth, (y - drag[1]) / innerHeight); drag = [x, y]; } else drag = null;
+    if (buttons & BUTTON.b && drag && !view.walk) { view.pan((x - drag[0]) / innerWidth, (y - drag[1]) / innerHeight); drag = [x, y]; } else drag = null;
     const held = pointer.item;
     if (edge(BUTTON.plus) && held?.floors) held.floors(1); if (edge(BUTTON.minus) && held?.floors) held.floors(-1);
-    if (off(BUTTON.home) && !(was & BUTTON.one)) view.home();
+    if (off(BUTTON.home) && !(was & BUTTON.one)) now().home();
     if (edge(BUTTON.one)) editor.undo(); if (edge(BUTTON.two)) editor.showPlan(!editor.layer.planOn);
   }
   const wii = createWiimote({ onReport: report, onState(state, x) {
@@ -106,11 +107,14 @@ export function createRemotes({ pointer, canvas, hover, unhover, view, editor })
     get last() { return hand; },
     tick(dt) {
       cursor.tick(dt);
-      if (push && cursor.src === 'hand') view.push(...push, dt);
+      if (push && cursor.src === 'hand') now().push(...push, dt);
+      const walk = view.walk, spot = walk && pointer.ground; if (spot) walk.toward(...spot);
       if (!wii.on && !buttons) return;
       const held = pointer.item, b = buttons, k = (p, q) => (b & p ? 1 : 0) - (b & q ? 1 : 0);
-      if (!held?.floors && k(BUTTON.plus, BUTTON.minus)) view.zoom(Math.exp(k(BUTTON.plus, BUTTON.minus) * 1.3 * dt));
-      if (b & 0x0f00) view.orbit(k(BUTTON.right, BUTTON.left) * 1.1 * dt, k(BUTTON.up, BUTTON.down) * 0.7 * dt);
+      if (walk && b & BUTTON.b && cursor.onMap) walk.toward(cursor.at.x, cursor.at.y);
+      if (!held?.floors && k(BUTTON.plus, BUTTON.minus)) now().zoom(Math.exp(k(BUTTON.plus, BUTTON.minus) * 1.3 * dt));
+      if (b & 0x0f00 && walk) walk.pad(k(BUTTON.right, BUTTON.left), k(BUTTON.up, BUTTON.down));
+      else if (b & 0x0f00) view.orbit(k(BUTTON.right, BUTTON.left) * 1.1 * dt, k(BUTTON.up, BUTTON.down) * 0.7 * dt);
       const bad = !!editor.held?.clash?.length, up = !!held; // a buzz when something is picked up, and when it starts to overlap
       if ((up && !lifted) || (bad && !clash)) wii.buzz(bad ? 160 : 70); lifted = up; clash = bad;
     },

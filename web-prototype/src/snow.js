@@ -4,7 +4,8 @@
 // the box grows when you zoom out (flakes keep about the same size on screen). All movement happens on the GPU:
 // each flake has a fixed starting point, and the shader moves it down and sideways with time, wrapping it back
 // to the top of the box when it leaves the bottom. The flakes are drawn after the Storybook paint filter, so
-// they stay crisp instead of being smeared into the painting.
+// they stay crisp instead of being smeared into the painting. While nothing else moves, the campus isn't drawn again for
+// them: the finished picture is kept as a copy, and each frame is that copy with the flakes at their new places.
 
 import * as THREE from 'three';
 
@@ -65,13 +66,26 @@ export function createSnow() {
   const scene = new THREE.Scene();
   scene.add(points);
   const size = new THREE.Vector2();
-  let on = false;
+  let on = false, kept = null; // the picture without flakes
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tKept: { value: null } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tKept; void main() { gl_FragColor = vec4(texelFetch(tKept, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }' }));
+  sheet.frustumCulled = false; const under = new THREE.Scene(); under.add(sheet);
+  function keep(renderer) {
+    renderer.getDrawingBufferSize(size);
+    if (kept?.image.width !== size.x || kept.image.height !== size.y) { kept?.dispose(); kept = new THREE.FramebufferTexture(size.x, size.y); sheet.material.uniforms.tKept.value = kept; }
+    renderer.setRenderTarget(null); renderer.copyFramebufferToTexture(kept);
+  }
 
   return {
     setVisible(v) { on = v; },
-    /** Draw on top of the finished frame. target: the point the camera orbits (the box sits between them). */
-    render(renderer, camera, target, dt) {
-      if (!on) return;
+    /** Draw on top of the finished frame. target: the point the camera orbits (the box sits between them). fresh: the campus was just drawn; otherwise its last picture is put back first. */
+    render(renderer, camera, target, dt, fresh) {
+      if (!on || !(fresh || kept)) return;
+      const auto = renderer.autoClear;
+      if (fresh) keep(renderer);
+      renderer.autoClear = false;
+      if (!fresh) renderer.render(under, camera);
       const u = material.uniforms;
       u.uTime.value += dt;
       const dist = camera.position.distanceTo(target);
@@ -79,8 +93,6 @@ export function createSnow() {
       u.uCenter.value.lerpVectors(camera.position, target, 0.45);
       renderer.getSize(size);
       u.uPixel.value = size.y / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-      const auto = renderer.autoClear;
-      renderer.autoClear = false;
       renderer.render(scene, camera);
       renderer.autoClear = auto;
     },

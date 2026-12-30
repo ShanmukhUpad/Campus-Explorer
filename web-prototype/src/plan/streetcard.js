@@ -10,7 +10,7 @@ const KIND = { primary: 'Main road', secondary: 'Main road', tertiary: 'Connecti
 const CONTROL = { signal: 'Traffic signal', all: 'All-way stop', stop: 'Stop signs on side streets', none: 'No signal or signs' };
 
 export function createStreetCard({ streets, model }) {
-  const box = $('street'), bar = $('st-strips'); let pick = 0, shown = null, drag = null;
+  const box = $('street'), bar = $('st-strips'); let pick = 0, shown = null, drag = null, buses = null;
   for (const [k, v] of Object.entries(LANES)) { $('st-type').add(new Option(v, k)); $('st-add').add(new Option(v, k)); }
   for (const [k, v] of Object.entries(CONTROL)) $('st-control').add(new Option(v, k));
   const cur = () => streets.selected && (streets.selected.kind === 's' ? streets.network().streets.get(streets.selected.id) : streets.network().nodes.get(streets.selected.id));
@@ -21,11 +21,18 @@ export function createStreetCard({ streets, model }) {
     const src = s.redrawn ? 'in this plan' : { measured: 'measured in the city\u2019s street outlines', typical: 'estimate: usual width of measured streets like it', plan: 'proposal' }[s.ws], was = streets.today.streets.get(s.id);
     return `${s.w.toFixed(1)} m (${ft(s.w, 0)}) from kerb to kerb, ${src}${s.redrawn && was && Math.abs(was.w - s.w) > 0.05 ? `. Today ${was.w.toFixed(1)} m` : ''}`;
   }
+  /** Which bus routes run here, whether the bus layer is on or not. */
+  function drawBuses(sel) {
+    const list = sel.kind === 's' ? buses?.routesOn(sel.id) ?? [] : [], p = $('st-buses'); p.hidden = !list.length; if (!list.length) return;
+    p.replaceChildren(`Bus route${list.length > 1 ? 's' : ''} `, ...list.map((r) => { const b = document.createElement('span'); b.className = 'bus-no'; b.textContent = r.ref; b.title = `${r.ref} ${r.name}: ${r.runs}`; b.style.background = r.colour; b.style.color = r.ink; return b; }));
+    if (!buses.hasLane(sel.id)) { const n = document.createElement('span'); n.className = 'bad'; n.textContent = ` No car or bus lane is left in this plan: ${list.length > 1 ? 'they' : 'it'} would need a detour.`; p.append(n); }
+  }
   function refresh() {
     const sel = streets.selected, s = sel && cur(); box.hidden = !s; if (!s) { shown = null; return; }
     if (shown !== sel.id) { shown = sel.id; pick = Math.max(0, sel.kind === 's' ? s.x.findIndex((q) => q[0] === 'l') : 0); }
     $('st-name').textContent = streets.nameOf(sel); $('st-road').hidden = sel.kind !== 's' || !streets.planOn; $('st-node').hidden = sel.kind !== 'n' || !streets.planOn; $('st-btns').hidden = !streets.planOn;
     $('st-reset').hidden = sel.id[0] === '+' || !model.state[sel.kind][sel.id]; $('st-remove').textContent = sel.kind === 's' ? 'Remove street' : 'Remove with its streets';
+    drawBuses(sel);
     if (sel.kind === 's') {
       $('st-kind').textContent = [KIND[s.k], s.o && 'one-way', s.sp && `${s.sp} mph limit`, `${Math.round(s.len)} m long`].filter(Boolean).join(' · ');
       $('st-width').textContent = widthText(s);
@@ -87,5 +94,5 @@ export function createStreetCard({ streets, model }) {
   $('st-zebra').addEventListener('change', (e) => node({ zebra: e.target.checked ? 1 : 0 }));
   $('st-remove').addEventListener('click', () => streets.remove());
   $('st-reset').addEventListener('click', () => { const { kind, id } = streets.selected; model.set([[kind, id, null]]); });
-  return { refresh };
+  return { refresh, /** Which bus routes run here: see src/buses.js */ setBuses(b) { buses = b; refresh(); } };
 }

@@ -564,6 +564,12 @@ export const FACADES = {
   } },
 };
 
+// Buildings round the Main Quad whose windows really sit back in the wall (carve() in facadekit.js; Foellinger: landmarks.js). This list is
+// the only switch. The depth is a typical one, not measured, and the info card says so. All other fronts keep flat windows.
+export const DEEP = ['Illini Union', 'Altgeld Hall', 'Henry Administration Building', 'English Building', 'Lincoln Hall', 'Foellinger Auditorium', 'Smith Memorial Hall',
+  'Davenport Hall', 'Noyes Laboratory', 'Harker Hall', 'Natural History Building', 'Literatures, Cultures & Linguistics Building', 'Gregory Hall'];
+for (const name of DEEP) if (FACADES[name]) FACADES[name].deep = true;
+
 // ---------- Shared shapes ----------
 function box(w, h, d) { return new THREE.BoxGeometry(w, h, d); }
 function tube(r0, r1, h, n = 14) { return new THREE.CylinderGeometry(r1, r0, h, n); }

@@ -11,7 +11,7 @@ const m = await import(pathToFileURL('.check.mjs')); rmSync('.check.mjs');
 const roofs = m.addNew(m.data, m.readRoofs(m.roofs, m.data.buildings)), photos = existsSync('data/facade_photos.json') ? JSON.parse(readFileSync('data/facade_photos.json', 'utf8')) : {};
 // East of Lincoln Avenue, so outside the model since it became a rectangle (tools/area.py). Kept in case the edge moves back.
 const EAST = new Set(['Alpha Chi Omega', 'Alpha Gamma Delta Fraternity House', 'Beta Sigma Psi Fraternity House', 'Kappa Kappa Gamma Sorority House']);
-let total = 0, bad = 0, east = 0;
+let total = 0, bad = 0, east = 0, deep = 0, flat = 0;
 for (const [name, spec] of Object.entries(m.FACADES)) {
   if (process.argv[2] && !name.includes(process.argv[2])) continue;
   const found = m.data.buildings.flatMap((b, i) => (m.frontKey(b) === name ? [i] : []));
@@ -23,8 +23,8 @@ for (const [name, spec] of Object.entries(m.FACADES)) {
     try {
       const d = m.dress(spec, base, m.MAT[spec.wall ?? b.wm] ?? 7, m.chimneys[name], (key) => say(`"${key}" fits no wall`));
       if (d.pos.some((v) => !Number.isFinite(v)) || d.pane.some((v) => !Number.isFinite(v))) say('a part has no valid position');
-      total += d.top.length; if (process.argv[2]) console.log(name, d.top.length, 'corners', d.seen.size, 'walls dressed');
+      total += d.top.length; if (spec.deep) { deep += d.deep; flat += d.kept; } if (process.argv[2]) console.log(name, d.top.length, 'corners', d.seen.size, 'walls dressed');
     } catch (e) { say(e.message); if (process.argv[2]) console.log(e.stack.split('\n').slice(1, 6).join('\n')); }
   }
 }
-console.log(`${Object.keys(m.FACADES).length} buildings, ${total.toLocaleString()} extra corners, ${bad} problems${east ? `, ${east} outside the model` : ''}`);
+console.log(`${Object.keys(m.FACADES).length} buildings, ${total.toLocaleString()} extra corners, ${deep} windows set back (${flat} left flat on the same buildings), ${bad} problems${east ? `, ${east} outside the model` : ''}`);

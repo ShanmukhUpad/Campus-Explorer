@@ -6,10 +6,11 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 import { addFacade, MAT } from './facade.js';
 import { buildingGeometry } from './roofs.js';
 import { LANDMARKS } from './landmarks.js';
-import { FACADES, frontKey } from './facades.js';
+import { FACADES, DEEP, frontKey } from './facades.js';
 import { dress } from './facadekit.js';
 import { canopy, COURT } from './foundfacades.js';
 import { valleyGeometry, waterGeometry, reedGeometry, drapeLine } from './creek.js';
+import { chains, strip, patch, bed, thin } from './paving.js';
 import CHIMNEYS from '../data/chimneys.json';
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
@@ -96,7 +97,7 @@ function trimRoof(base, to) {
 function buildingPart(b, roof) {
   const made = LANDMARKS[b.n]?.();
   if (made) return made;
-  const spec = FACADES[frontKey(b)] ?? (b.k === 'roof' ? canopy(b) : null);
+  const spec = FACADES[frontKey(b)] ?? (b.k === 'roof' || b.k === 'shelter' ? canopy(b) : null);
   if (roof && spec?.lift) roof = { ...roof, y: roof.y.map((y, i) => spec.lift(roof.xz[i * 2], y, roof.xz[i * 2 + 1])) };
   const base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
   if (!spec) return base;
@@ -165,12 +166,12 @@ export function buildBuildings(data, roofs) {
     const mesh = new THREE.Mesh(geometry, standInMaterial);
     mesh.visible = false; // never drawn unless selected; raycasting still finds it
     // f floors at/above ground (fs: uiuc|web|osm|est), fb below ground, fg: count includes a ground floor,
-    // hs: where the height comes from (lidar|osm|web|floors|overture), y: year built, id: UIUC building number,
+    // hs: where the height comes from (lidar|osm|web|floors|typ|overture), y: year built, id: UIUC building number,
     // wm/ws: wall material and its source (osm|web|typ), rs: roof colour source (photo|typ)
     mesh.userData = { name: b.n, height: b.h, category: b.c, kind: b.k, area: ringArea(b.r[0]),
       floors: b.f ?? null, floorsSource: b.fs ?? null, below: b.fb ?? 0, groundFloor: !!b.fg,
       heightSource: b.hs ?? 'overture', year: b.y ?? null, rebuilt: b.yr ?? null, uiucId: b.id ?? null,
-      roofMeasured: !!roofs[i] && !b.added, added: b.added ?? null, roofColor: b.rs ?? 'typ', wall: b.wm ?? null, wallSource: b.ws ?? 'typ', modelled: !!mats, facade: FACADES[frontKey(b)] && !mats ? frontKey(b) : null, same: FACADES[frontKey(b)]?.same, shape: geometry };
+      roofMeasured: !!roofs[i] && !b.added, added: b.added ?? null, roofColor: b.rs ?? 'typ', wall: b.wm ?? null, wallSource: b.ws ?? 'typ', modelled: !!mats, facade: FACADES[frontKey(b)] && !mats ? frontKey(b) : null, same: FACADES[frontKey(b)]?.same, deep: DEEP.includes(frontKey(b)), shape: geometry };
     group.add(mesh);
     pos.set(geometry.attributes.position.array, v * 3); nrm.set(N, v * 3); owner.fill(i, v, v + n);
     const storey = b.f && b.fs !== 'est' ? storeyHeight(b) : 0, kind = kindOf(b), mat = MAT[b.wm] ?? MAT.stucco, seed = hash(i);
@@ -244,22 +245,16 @@ export function setColorMode(group, mode) {
   if (mode !== 'hidden') paint(m, mode);
 }
 
-// A polyline becomes a flat ribbon of quads, `width` meters wide, lying at height y.
-function ribbon(flat, width, y) {
-  const pos = [];
-  const half = width / 2;
-  for (let i = 0; i + 3 < flat.length; i += 2) {
-    const ax = flat[i], az = flat[i + 1], bx = flat[i + 2], bz = flat[i + 3];
-    const len = Math.hypot(bx - ax, bz - az) || 1;
-    const nx = (-(bz - az) / len) * half, nz = ((bx - ax) / len) * half; // sideways offset
-    pos.push(ax + nx, y, az + nz, ax - nx, y, az - nz, bx + nx, y, bz + nz,
-             bx + nx, y, bz + nz, ax - nx, y, az - nz, bx - nx, y, bz - nz);
-  }
+// Flat layers lie a few centimetres apart and are pushed apart a little more in the depth buffer, by a fixed number of its steps.
+// (Not by a share of their slope: at eye level that let roads cover the feet of whatever stands in front of them.)
+export const inFront = (order) => ({ polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 * order });
+/** Strips from paving.js as a mesh geometry, with what the SLABS shader needs. */
+export function bedGeometry({ pos, up, slab, ends }) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
+  for (const [name, a, n] of [['position', pos, 3], ['normal', up, 3], ['aSlab', slab, 4], ['aEnds', ends, 4]]) if (a) g.setAttribute(name, new THREE.Float32BufferAttribute(a, n));
   return g;
 }
+const onGround = (p, y = 0) => { const out = []; for (let i = 0; i < p.length; i += 2) out.push(p[i], y, p[i + 1]); return out; };
 
 function flatShapes(ringsList, y) {
   const geoms = ringsList.map((r) => {
@@ -275,7 +270,7 @@ function flatShapes(ringsList, y) {
 // Lots of small pieces are merged into one geometry per layer: one draw call instead of thousands.
 function flatMesh(geom, color, order) {
   const mat = new THREE.MeshStandardMaterial({
-    color, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order,
+    color, roughness: 1, side: THREE.DoubleSide, ...inFront(order),
   });
   const m = new THREE.Mesh(geom, mat);
   m.receiveShadow = true;
@@ -294,11 +289,20 @@ export function crafted(params, code, uniforms = {}, rough = '') {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     const mixed = code.includes('vMix'); // the valley of the creek: what the ground is made of, per point
     if (mixed) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aMix; varying vec3 vMix, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMix = aMix; vUp = normal;');
+    const slabs = code.includes('vSlab'); // laid by paving.js: how far to the edges and joints
+    if (slabs) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSlab, aEnds; varying vec4 vSlab, vEnds;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSlab = aSlab; vEnds = aEnds;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        ${mixed ? 'varying vec3 vMix, vUp;' : ''} varying vec3 vG; ${Object.keys(uniforms).map((k) => `uniform ${uniforms[k].type} ${k};`).join(' ')}
+        ${mixed ? 'varying vec3 vMix, vUp;' : ''} ${slabs ? 'varying vec4 vSlab, vEnds;' : ''} varying vec3 vG; ${Object.keys(uniforms).map((k) => `uniform ${uniforms[k].type} ${k};`).join(' ')}
         float gh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
+          return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }
+        // The same with whole numbers: gh runs out of digits for grains of millimetres far from the middle of campus.
+        float gi(vec2 p) { uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u); return float((q.x ^ q.y) * 1597334673u) / 4294967295.0; }
+        float gw(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(gi(i), gi(i + vec2(1, 0)), f.x), mix(gi(i + vec2(0, 1)), gi(i + vec2(1, 1)), f.x), f.y); }
+        // One layer of short pointed blades lying one way: x = how light this spot is, y = how high the blade stands (0: a gap).
+        vec2 blades(vec2 p) { p *= vec2(115.0, 13.0); float row = floor(p.x); p.y += 9.0 * gi(vec2(row, 17.0)); vec2 id = vec2(row, floor(p.y)); float f = fract(p.y), v = gi(id);
+          return step(abs(fract(p.x) - 0.5), 0.5 - 0.5 * f * f) * vec2(0.62 + 0.45 * f + 0.5 * (v - 0.5), 0.1 + v); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { float mpp = max(length(fwidth(vG.xz)), 1e-4); ${code} }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -312,18 +316,30 @@ const LAWN = /* glsl */`
   float patchy = gn(vG.xz * 0.035) * 0.6 + gn(vG.xz * 0.17 + 9.0) * 0.4;
   vec3 lawnTone = vec3(1.0 + 0.34 * (patchy - 0.5) + 0.34 * (flock - 0.5));
   lawnTone.r *= 1.0 + 0.30 * (patchy - 0.5);
-  { // blades of grass, close up only
-    float close = 1.0 - smoothstep(0.02, 0.09, mpp);
-    if (close > 0.0) { vec2 q = vG.xz + 0.12 * vec2(gn(vG.xz * 2.0), gn(vG.zx * 2.0 + 5.0)); lawnTone *= 1.0 + close * 0.55 * (gn(q * vec2(21.0, 6.0)) * 0.6 + gn(q.yx * vec2(17.0, 5.0) + 3.0) * 0.4 - 0.5); }
+  { // blades of grass, close up only: streaks a few metres away, single blades around your feet
+    float close = 1.0 - smoothstep(0.02, 0.09, mpp), feet = 1.0 - smoothstep(0.003, 0.010, mpp);
+    if (close > 0.0) {
+      vec2 q = vG.xz + 0.12 * vec2(gn(vG.xz * 2.0), gn(vG.zx * 2.0 + 5.0)), a = mat2(0.82, 0.57, -0.57, 0.82) * q, b = mat2(0.64, -0.77, 0.77, 0.64) * q;
+      lawnTone *= 1.0 + close * (0.50 - 0.24 * feet) * (gw(a * vec2(34.0, 8.0)) * 0.42 + gw(b * vec2(29.0, 7.0) + 3.0) * 0.36 + gw(q * 13.0) * 0.22 - 0.5);
+      if (feet > 0.0) {
+        vec2 top = vec2(0.40, 0.0), l = blades(a); if (l.y > top.y) top = l; l = blades(b + 3.0); if (l.y > top.y) top = l; l = blades(q.yx + 7.0); if (l.y > top.y) top = l;
+        lawnTone *= mix(1.0, top.x * 1.178, 0.75 * feet); // 1.178 keeps the average tone as it is
+      }
+    }
   }`;
 
+const TURF = [-783.5, -711.5, 829.5, 972]; // the football field's artificial turf: x from, to, z from, to
+/** GLSL: is this place inside a box [x from, to, z from, to]? */
+const within = (box) => box.map((v, i) => `vG.${i < 2 ? 'x' : 'z'} ${i % 2 ? '<' : '>'} ${v.toFixed(2)}`).join(' && ');
 /** Reads data/ground.bin.gz (tools/bake_ground.py): where the aerial photo shows plants (white) or paving (black). */
 function greenMap(bytes) {
   const raw = gunzipSync(bytes), v = new DataView(raw.buffer, raw.byteOffset), nx = v.getUint32(4, true), nz = v.getUint32(8, true), cell = v.getFloat32(20, true);
   const t = new THREE.DataTexture(raw.slice(24, 24 + nx * nz), nx, nz, THREE.RedFormat); t.unpackAlignment = 1;
+  const x0 = v.getFloat32(12, true), z0 = v.getFloat32(16, true), a = t.image.data; // no lawn under the football turf (stadium in venues.js)
+  for (let j = Math.max(0, Math.ceil((TURF[2] - z0) / cell - 0.5)); (j + 0.5) * cell + z0 < TURF[3]; j++) for (let i = Math.max(0, Math.ceil((TURF[0] - x0) / cell - 0.5)); (i + 0.5) * cell + x0 < TURF[1]; i++) a[j * nx + i] = 0;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8;
   t.needsUpdate = true;
-  return { texture: t, frame: new THREE.Vector4(v.getFloat32(12, true), v.getFloat32(16, true), nx * cell, nz * cell) }; // corner and size
+  return { texture: t, data: t.image.data, nx, nz, cell, x0: v.getFloat32(12, true), z0: v.getFloat32(16, true), frame: new THREE.Vector4(v.getFloat32(12, true), v.getFloat32(16, true), nx * cell, nz * cell) }; // corner and size
 }
 
 /** Ribbon along a line of x, y, z points. `thick` adds the sides and underside of a bridge deck. */
@@ -341,9 +357,42 @@ function ribbon3(line, width, lift, thick = 0) {
   return g;
 }
 
-const COURT_CUT = COURT.box.map((v, i) => `vG.${i < 2 ? 'x' : 'z'} ${i % 2 ? '<' : '>'} ${v.toFixed(2)}`).join(' && ');
+const COURT_CUT = within(COURT.box);
+// Asphalt: broad patches, and close up the stones in it with a few hairline cracks.
+export const ASPHALT = /* glsl */`diffuseColor.rgb *= 1.0 + 0.20 * (gn(vG.xz * 0.12) - 0.5) + 0.16 * (gn(vG.xz * 2.2) - 0.5) * (1.0 - smoothstep(0.12, 0.45, mpp));
+  float close = 1.0 - smoothstep(0.02, 0.09, mpp);
+  if (close > 0.0) {
+    float feet = 1.0 - smoothstep(0.003, 0.012, mpp), crack = abs(gn(vG.xz * 0.45 + 0.35 * gw(vG.xz * 3.0) + 7.0) - 0.5);
+    diffuseColor.rgb *= 1.0 + close * 0.16 * (gw(vG.xz * 31.0) - 0.5) + feet * (0.34 * (gw(vG.xz * 95.0) - 0.5) + 0.30 * smoothstep(0.70, 0.92, gw(vG.xz * 150.0 + 40.0)) - 0.03);
+    diffuseColor.rgb *= 1.0 - 0.30 * close * (1.0 - smoothstep(0.0015, 0.004 + mpp * 0.4, crack)) * smoothstep(0.50, 0.62, gn(vG.xz * 0.21 + 30.0));
+  }`;
+// Close-up grain of plain paving.
+const GRIT = 'if (mpp < 0.09) paving *= 1.0 + 0.12 * (1.0 - smoothstep(0.02, 0.09, mpp)) * (gw(vG.xz * 27.0) - 0.5) + 0.16 * (1.0 - smoothstep(0.003, 0.012, mpp)) * (gw(vG.xz * 190.0) - 0.5);';
+// What every strip from paving.js knows close up: `side` = meters to the nearest edge, which gives way a little where soil and
+// grass have crept over it. Needs a material made with SOFT, so that the ragged edge is smooth.
+const EDGE = /* glsl */`float close = 1.0 - smoothstep(0.02, 0.09, mpp), feet = 1.0 - smoothstep(0.0015, 0.006, mpp), side = min(vSlab.x, vSlab.y);
+  if (abs(vEnds.z + 2.0) < 0.5) side = min(side, vEnds.x);
+  if (abs(vEnds.w + 2.0) < 0.5) side = min(side, vEnds.y);
+  float aa = max(fwidth(side) * 0.7, 0.002), ragged = close > 0.0 ? close * (0.060 * gw(vG.xz * 2.6) * gw(vG.xz * 8.0 + 5.0) + 0.008 * gw(vG.xz * 30.0)) : 0.0;
+  if (close > 0.0) diffuseColor.a *= mix(1.0, smoothstep(ragged - aa, ragged + aa, side), min(1.0, close * 3.0));`;
+/** Edges drawn by how much of a pixel they cover, without the cost and sorting of see-through surfaces. The picture itself stays opaque. */
+const SOFT = { alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+/** Concrete slabs: joints, a broomed surface with a smooth border around each slab, every slab a little different. From afar just the tone. */
+export const SLABS = /* glsl */`${EDGE}
+  float size = vSlab.w, slabNo = floor(vSlab.z), cut = abs(vSlab.z - floor(vSlab.z + 0.5)) * size, px = max(fwidth(vSlab.z) * size, 1e-4);
+  if (abs(vSlab.z - vEnds.z) < 0.5) { cut = abs(vEnds.x); slabNo = vEnds.z - step(vEnds.x, 0.0); }
+  if (abs(vSlab.z - vEnds.w) < 0.5) { cut = abs(vEnds.y); slabNo = vEnds.w - step(0.0, vEnds.y); }
+  diffuseColor.rgb *= 1.0 + 0.12 * (gn(vG.xz * 0.3) - 0.5) + 0.14 * (gn(vG.xz * 3.7) * 0.6 + gn(vG.xz * 13.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.03, 0.2, mpp));
+  diffuseColor.rgb *= 1.0 + (0.10 * (gi(vec2(slabNo, 3.0)) - 0.5) + 0.05 * (gi(vec2(slabNo, 8.0)) - 0.5) * (fract(vSlab.z) - 0.5)) * (1.0 - smoothstep(0.05, 0.3, mpp));
+  diffuseColor.rgb *= 1.0 - 0.55 * (1.0 - smoothstep(0.003, 0.007 + px, cut)) * min(1.0, 0.016 / px) * (1.0 - smoothstep(0.12, 0.4, px));
+  if (close > 0.0) {
+    float field = smoothstep(0.045, 0.06, min(cut, side - ragged)), broom = gw(vec2(vSlab.z * size * 150.0, vSlab.x * 4.0)) - 0.5, grit = gw(vG.xz * 260.0) - 0.5;
+    diffuseColor.rgb *= 1.0 + close * (0.05 * smoothstep(0.1, 0.8, side) - 0.03 + 0.03 * (1.0 - field)) + feet * (0.16 * broom * field + 0.10 * grit);
+    diffuseColor.rgb *= 1.0 - close * vec3(0.32, 0.35, 0.42) * (1.0 - smoothstep(0.0, 0.035 + 0.05 * gw(vG.xz * 5.0), side - ragged)); // soil along the edge
+  }`;
+/** What buildGround laid down, for src/plan/streets.js: kerbs are lowered where walks and drives cross them. */
+export const laidOut = { walks: [], drives: [], soil: null };
 /** Ground layers: base disc (paving and lawns from the aerial photo), mapped grass, water, roads, paths, rail. */
-export const ASPHALT = 'diffuseColor.rgb *= 1.0 + 0.20 * (gn(vG.xz * 0.12) - 0.5) + 0.16 * (gn(vG.xz * 2.2) - 0.5) * (1.0 - smoothstep(0.12, 0.45, mpp));';
 export function buildGround(data, green, creek, underPorch, skip = new Set()) {
   const inCourt = (x, z) => x > COURT.box[0] && x < COURT.box[1] && z > COURT.box[2] && z < COURT.box[3];
   const layers = {}, hole = { ...creek.hole, code: `${creek.hole.code} if (${COURT_CUT}) discard;` }; // the creek's valley and the library's sunken court
@@ -352,24 +401,25 @@ export function buildGround(data, green, creek, underPorch, skip = new Set()) {
   const uniforms = { uGreen: { type: 'sampler2D', value: map.texture }, uFrame: { type: 'vec4', value: map.frame }, uLawn: { type: 'vec3', value: new THREE.Color(0x6f8f4e) } };
   const base = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0).rotateX(-Math.PI / 2).translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2), crafted({ color: 0xb2ada2, roughness: 1 }, `${hole.code} ${LAWN}
     float g = texture2D(uGreen, (vG.xz - uFrame.xy) / uFrame.zw).r, e = clamp(mpp * 0.35, 0.06, 0.4);
-    float isLawn = smoothstep(0.5 - e, 0.5 + e, g + 0.10 * (gn(vG.xz * 0.6) - 0.5));
-    vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp)));
+    float isLawn = smoothstep(0.5 - e, 0.5 + e, g + 0.10 * (gn(vG.xz * 0.6) - 0.5) + (mpp < 0.09 ? 0.16 * (1.0 - smoothstep(0.02, 0.09, mpp)) * (gw(vG.xz * 19.0) - 0.5) : 0.0));
+    vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp))); ${GRIT}
     diffuseColor.rgb = mix(paving, uLawn * lawnTone, isLawn);`, { ...uniforms, ...hole.uniforms }));
   base.receiveShadow = true;
   base.userData.lawn = uniforms.uLawn.value;
+  base.userData.green = map; // for grass.js: data[iz * nx + ix] is 0 (paved) to 255 (plants), cells of `cell` meters from x0, z0
   layers.base = base;
 
-  layers.grass = flatMesh(flatShapes(data.grass, 0.05), 0xa2c487, 1);
+  layers.grass = flatMesh(flatShapes(data.grass, 0.02), 0xa2c487, 1);
   const swap = (mesh, code, rough, extra = {}, uniforms = {}) => {
     const old = mesh.material;
-    mesh.material = crafted({ color: old.color, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: old.polygonOffsetFactor, polygonOffsetUnits: old.polygonOffsetUnits, ...extra }, code, uniforms, rough);
+    mesh.material = crafted({ color: old.color, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: old.polygonOffsetUnits, ...extra }, code, uniforms, rough);
     old.dispose();
   };
-  swap(layers.grass, `${hole.code} ${LAWN} diffuseColor.rgb *= lawnTone;`, '', {}, hole.uniforms);
+  swap(layers.grass, `${hole.code} if (${within(TURF)}) discard; ${LAWN} diffuseColor.rgb *= lawnTone;`, '', {}, hole.uniforms);
   // The creek's valley: lawn down to the water, layered limestone where the bank is steep, reeds on the low ground.
   const snow = { type: 'float', value: 0 }, reedy = { type: 'vec3', value: new THREE.Color(0x7f8a4a) };
   layers.valley = new THREE.Mesh(valleyGeometry(creek), crafted({ color: 0xb2ada2, roughness: 1 }, `${LAWN}
-    vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp)));
+    vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp))); ${GRIT}
     diffuseColor.rgb = mix(paving, uLawn * lawnTone, smoothstep(0.4, 0.6, vMix.x + 0.10 * (gn(vG.xz * 0.6) - 0.5)));
     diffuseColor.rgb = mix(diffuseColor.rgb, uReeds * (0.72 + 0.5 * gn(vG.xz * 1.7)), vMix.z);
     float bend = 0.5 * gn(vG.xz * 0.35), ledge = (vG.y + bend) / 0.24, course = floor(ledge), seam = 1.0 - smoothstep(0.06, 0.2 + mpp * 2.0, min(fract(ledge), 1.0 - fract(ledge)));
@@ -386,47 +436,42 @@ export function buildGround(data, green, creek, underPorch, skip = new Set()) {
     snow.value = season === 3 ? 1 : 0;
     reedy.value.setHex([0x93904e, 0x6d8440, 0xb18f55, 0xb9a077][season]); layers.reeds.material.color.copy(reedy.value).multiplyScalar(1.12);
   };
-  const water = mergeGeometries([flatShapes(data.water, 0.1), waterGeometry(creek)].filter((g) => g.attributes.position));
+  const water = mergeGeometries([flatShapes(data.water, 0.03), waterGeometry(creek)].filter((g) => g.attributes.position));
   layers.water = flatMesh(water, 0x2b4a4c, 2);
   swap(layers.water, 'diffuseColor.rgb *= 0.85 + 0.3 * gn(vG.xz * 0.05);', '', { roughness: 0.12 }); // cast resin
 
-  // Roads: a pale kerb a little wider than the road goes underneath, then the asphalt. Corners are filled with discs.
-  const byType = { road: [], path: [], rail: [] }, kerbs = [], decks = [];
+  // Drives: a pale edge a little wider than the road goes underneath, then the asphalt. Walks lie on top of drives and below the
+  // streets drawn by src/plan/streets.js. Heights: lawn 0.02, water 0.03, edges 0.035, street kerbs 0.045, drives 0.055, walks 0.06 to 0.09, streets 0.1.
+  const drives = [], walks = [], rails = bed(), decks = [];
   for (const [i, r] of data.roads.entries()) {
     if (skip.has(i)) continue; // drawn by src/plan/streets.js
     if (r.t === 'path' && inCourt(r.p[0], r.p[1]) && inCourt(r.p.at(-2), r.p.at(-1))) continue; // drawn at the bottom of the court
-    const laid = r.t === 'path' && drapeLine(creek, r.p, underPorch);
-    if (laid) { for (const { line, bridge } of laid) (bridge ? decks : byType.path).push(ribbon3(line, bridge ? r.w + 0.5 : r.w, bridge ? 0.16 : 0.13, bridge ? 0.4 : 0)); continue; }
-    byType[r.t].push(ribbon(r.p, r.w, 0.15), ...(r.w >= 3 && r.t !== 'rail' ? joints(r.p, r.w, 0.15) : []));
-    if (r.t === 'road') kerbs.push(ribbon(r.p, r.w + 1.1, 0.12), ...joints(r.p, r.w + 1.1, 0.12));
+    if (r.t === 'rail') strip(rails, onGround(r.p), r.w, { lift: 0.06 }); else (r.t === 'road' ? drives : walks).push(r);
   }
-  layers.kerbs = flatMesh(mergeGeometries(kerbs), 0xb5ad9e, 3);
-  layers.roads = flatMesh(mergeGeometries(byType.road), 0x54575e, 5);
+  const edges = bed(), roads = bed(), paths = bed(), D = chains(drives), W = chains(walks, drives);
+  for (const l of D.lines) { const p = onGround(l.p); strip(edges, p, l.w + 1.1, { lift: 0.035, loop: l.loop }); strip(roads, p, l.w, { lift: 0.055, loop: l.loop }); }
+  for (const q of D.patches) { patch(edges, q.x, 0.035, q.z, q.r + 0.55); patch(roads, q.x, 0.055, q.z, q.r); }
+  W.lines.forEach((l, seed) => {
+    const lift = 0.06 + 0.002 * Math.min(l.level, 15), laid = drapeLine(creek, l.p, underPorch); // of two walks that cross, always the same one lies on top
+    if (!laid) { strip(paths, onGround(l.p), l.w, { lift, seed, loop: l.loop, free: l.ends }); return; }
+    laid.forEach(({ line, bridge }, k) => { if (bridge) decks.push(ribbon3(line, l.w + 0.5, 0.16, 0.4)); else strip(paths, thin(line), l.w, { lift, seed: seed + k, free: [!k && l.ends[0], k === laid.length - 1 && l.ends[1]] }); });
+  });
+  for (const q of W.patches) if (creek.dip(q.x, q.z) > -0.05) patch(paths, q.x, 0.058, q.z, q.r);
+  layers.kerbs = flatMesh(bedGeometry(edges), 0xb5ad9e, 3);
+  swap(layers.kerbs, `${EDGE} if (close > 0.0) { // a kerb stone, a dark line at its foot and a gutter, drawn flat
+    float grit = 0.10 * (gw(vG.xz * 29.0) - 0.5) + feet * 0.12 * (gw(vG.xz * 230.0) - 0.5);
+    diffuseColor.rgb *= 1.0 + close * (grit + 0.05 - 0.10 * smoothstep(0.16, 0.20, side) - 0.38 * (1.0 - smoothstep(0.008, 0.02 + aa, abs(side - 0.19))) - 0.25 * smoothstep(0.50, 0.56, side) - 0.25 * (1.0 - smoothstep(0.0, 0.05, side - ragged)));
+  }`, '', SOFT);
+  layers.roads = flatMesh(bedGeometry(roads), 0x54575e, 5);
   swap(layers.roads, ASPHALT);
-  layers.paths = flatMesh(mergeGeometries(byType.path), 0xd0cbc0, 6);
-  swap(layers.paths, 'diffuseColor.rgb *= 1.0 + 0.12 * (gn(vG.xz * 0.3) - 0.5) + 0.14 * (gn(vG.xz * 3.7) * 0.6 + gn(vG.xz * 13.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.03, 0.2, mpp));');
+  layers.paths = flatMesh(bedGeometry(paths), 0xd0cbc0, 6);
+  swap(layers.paths, SLABS, '', SOFT);
   if (decks.length) { layers.bridges = flatMesh(mergeGeometries(decks), 0xc9c2b4, 0); layers.bridges.castShadow = true; }
-  if (byType.rail.length) layers.rail = flatMesh(mergeGeometries(byType.rail), 0x6d5748, 6);
+  if (rails.pos.length) layers.rail = flatMesh(bedGeometry(rails), 0x6d5748, 6);
+  Object.assign(laidOut, { walks: W.lines, drives: D.lines, soil: base.material }); // for the kerbs of the streets
 
   for (const [name, m] of Object.entries(layers)) m.name = name;
   return layers;
-}
-
-// Round discs on the inner points of a line, so wide ribbons don't show notches where they bend.
-function joints(flat, width, y) {
-  const out = [], r = width / 2, K = 10;
-  for (let i = 2; i + 3 < flat.length; i += 2) {
-    const pos = [];
-    for (let k = 0; k < K; k++) {
-      const a = (k / K) * 6.2832, b = ((k + 1) / K) * 6.2832;
-      pos.push(flat[i], y, flat[i + 1], flat[i] + Math.cos(b) * r, y, flat[i + 1] + Math.sin(b) * r, flat[i] + Math.cos(a) * r, y, flat[i + 1] + Math.sin(a) * r);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    out.push(g);
-  }
-  return out;
 }
 
 /**

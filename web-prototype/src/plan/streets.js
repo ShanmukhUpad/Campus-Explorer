@@ -5,7 +5,8 @@
 // Lane paint is only drawn where the map says what lanes there are, or where the plan changed them.
 
 import * as THREE from 'three';
-import { crafted, ASPHALT } from '../campus.js';
+import { crafted, inFront, bedGeometry, laidOut, ASPHALT, SLABS } from '../campus.js';
+import { bed, kerb, kerbRules } from '../paving.js';
 import { network, shapes, kerbSpan, streetRing, coverOf, under, gapAt, along, arms, isWalk, KERB } from './streetgeo.js';
 import { nearestOn, bounds, boxesMeet, ringsOverlap, inside, RAD } from './geom.js';
 import { dashed } from './buildings.js';
@@ -18,9 +19,11 @@ const PLACE = new THREE.Color();
 export function createStreets({ data, drives, model, layer, camera, dom, level, say, trees, unselectBuilding, canEdit, notice, changed }) {
   const root = new THREE.Group(); root.name = 'streets';
   const sheet = (name, m, order = 0) => { const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m); mesh.name = name; mesh.receiveShadow = true; mesh.renderOrder = order; mesh.frustumCulled = false; root.add(mesh); return mesh; };
-  const flat = (k) => ({ roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k });
+  const flat = (k) => ({ roughness: 1, side: THREE.DoubleSide, ...inFront(k) });
   const kerbs = sheet('street-kerbs', crafted({ color: 0xb5ad9e, ...flat(4) }, 'diffuseColor.rgb *= 1.0 + 0.1 * (gn(vG.xz * 0.9) - 0.5);'));
   const roads = sheet('street-asphalt', crafted({ color: 0x54575e, ...flat(7) }, ASPHALT));
+  // The kerb stones stand up from the flat kerb; the verge is the bit of lawn (or paving) that slopes up to them, in the ground's own material.
+  const stones = sheet('street-kerbstones', crafted({ color: 0xb5ad9e, roughness: 1, side: THREE.DoubleSide }, SLABS)), verge = sheet('street-verge', laidOut.soil); let kerbsFor = null;
   const strips = sheet('street-strips', crafted({ color: 0xffffff, vertexColors: true, ...flat(8) }, 'diffuseColor.rgb *= 1.0 + 0.14 * (gn(vG.xz * 1.3) - 0.5);'));
   // Thin paint would flicker from far away, so it fades out before it gets thinner than a pixel.
   const paint = sheet('street-paint', crafted({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, ...flat(10) }, 'diffuseColor.a *= (0.82 + 0.3 * gn(vG.xz * 2.7)) * (1.0 - smoothstep(0.16, 0.55, mpp));'), 1);
@@ -84,14 +87,14 @@ export function createStreets({ data, drives, model, layer, camera, dom, level, 
 
   function draw() {
     dirty = false; net = network(data, plan()); shape = shapes(net);
-    const K = heap(0.12), R = heap(0.15), S = heap(0.16), P = heap(0.17), D = [];
+    const K = heap(0.045), R = heap(0.1), S = heap(0.106), P = heap(0.112), D = []; // see the heights in campus.js
     for (const n of shape.nodes.values()) { K.ring(n.kerb); R.ring(n.ring); }
     for (const p of shape.streets.values()) { const h = p.s.w / 2, k = kerbSpan(p.s.x); K.band(p.line, -h - k.left - KERB, h + k.right + KERB); R.band(p.line, -h, h); paintStreet(p, P, S); }
     for (const j of joins) {
       const s = net.streets.get(j.id); if (!s?.moved) continue; const q = along(s.p, j.t * s.len), dx = q[0] - j.x, dz = q[1] - j.z, l = Math.hypot(dx, dz); if (l < 0.3) continue;
       const line = [[j.x, j.z, -dz / l, dx / l], [q[0], q[1], -dz / l, dx / l]]; R.band(line, -j.w / 2, j.w / 2); K.band(line, -j.w / 2 - KERB, j.w / 2 + KERB);
     }
-    K.into(kerbs); R.into(roads); S.into(strips); P.into(paint);
+    K.into(kerbs); R.into(roads); S.into(strips); P.into(paint); raiseKerbs();
     // Where things are today, under everything that moved or went.
     if (planOn) {
       for (const [id, p] of todayShape.streets) { const s = net.streets.get(id); if (!s || s.moved || s.redrawn) dashed(streetRing(p, p.s.w / 2), D, 0.5, 2.2, 1.6); }
@@ -99,6 +102,14 @@ export function createStreets({ data, drives, model, layer, camera, dom, level, 
     }
     dash.geometry.dispose(); dash.geometry = new THREE.BufferGeometry(); dash.geometry.setAttribute('position', new THREE.Float32BufferAttribute(D, 3)); dash.visible = D.length > 0;
     mark();
+  }
+  /** Kerb stones along every street and around every corner. They take a moment to work out, so they stay away while something is being moved. */
+  function raiseKerbs() {
+    const show = !held; stones.visible = verge.visible = show; const key = JSON.stringify(plan() ?? 0); if (!show || key === kerbsFor) return; kerbsFor = key;
+    const list = [...shape.streets.values()], own = new Map(list.map((p, i) => [p, i])), rules = kerbRules(laidOut.walks, laidOut.drives, list.map((p) => p.s)), A = bed(), B = bed();
+    for (const p of list) { const h = p.s.w / 2, k = kerbSpan(p.s.x); for (const [m, tight] of [[1, k.right > 0], [-1, k.left > 0]]) kerb(A, B, p.line.map(([x, z, nx, nz]) => [x + nx * h * m, z + nz * h * m, nx * m, nz * m]), rules, { own: own.get(p), tight }); }
+    for (const n of shape.nodes.values()) for (const c of n.corners) kerb(A, B, c, rules);
+    for (const [m, q] of [[stones, A], [verge, { pos: B.pos, up: B.up }]]) { m.geometry.dispose(); m.geometry = bedGeometry(q); }
   }
   function mark() {
     const G = heap(0.2);

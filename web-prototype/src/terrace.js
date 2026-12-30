@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { crafted } from './campus.js';
+import { crafted, inFront } from './campus.js';
 
 const CX = 1.55, CZ = 122.19, R = 10.68, STEP = 32, RAIL_Z = 123.25, TOP = 1.09;
 const rad = THREE.MathUtils.degToRad;
@@ -44,7 +44,7 @@ export function buildTerrace() {
   // ---- Paving: half disc, forecourt up to the steps, and the walk that passes in front of the building ----
   const s = new THREE.Shape(), arc = (r) => { for (let a = -90; a <= 90; a += 4.5) { const [x, z] = polar(a, r); s.lineTo(x, -z); } };
   s.moveTo(-25.6, -128); s.lineTo(-25.6, -123); arc(R + 0.1); s.lineTo(34, -123); s.lineTo(34, -128); s.lineTo(12.2, -128); s.lineTo(12.2, -131.2); s.lineTo(-9, -131.2); s.lineTo(-9, -128);
-  const paving = crafted({ color: 0xd2cabd, roughness: 1, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }, `
+  const paving = crafted({ color: 0xd2cabd, roughness: 1, ...inFront(8) }, `
     vec2 q = vG.xz - vec2(${CX}, ${CZ}); float r = length(q), e = max(mpp * 0.7, 0.02), band = 0.0, joint = 0.0;
     if (q.y < 0.3) {
       for (int i = -1; i <= 1; i++) { // three spokes: north, and toward the second pier on either side

@@ -3,6 +3,8 @@
 // photo; sides nobody photographed keep the building's material without windows.
 
 import * as THREE from 'three';
+import { MAT } from './facade.js';
+import { LOOK } from './facadekit.js';
 import { glaze } from './morefacades.js';
 
 const block = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z); // y = bottom
@@ -44,14 +46,236 @@ const tower = (c = 0, w = 17) => (f) => {
   for (const u of [-6.9, 6.9]) f.win(c + u, T - 3.8, 1.3, 1.3, '1x1 dark round surround', 0.1);
 };
 const pressRow = (f, y0, y1) => { const h = f.L / 2, n = Math.max(1, Math.round((y1 - y0) / 4.6)), F = (y1 - y0) / n; f.box(-h, h, y0, y1, -0.6, 0, 'greyl'); for (let i = 0; i < n; i++) glaze(f, -h + 0.5, h - 0.5, y0 + i * F + 1.2, y0 + (i + 1) * F - 0.5, Math.round(f.L / 2.4), '1x2 grey blue bare', 'greyl', 0.06); };
+// ---------- The inside of the stadium ----------
+// Measured in the 2019 lidar scan, where single rows can be told apart: rows 26 inches (0.66 m) deep, their heights, the stair openings every 14 m, and the
+// lower bowl as one sweep of parallel rows round the south end. Paint on the turf: field centre and turn from the scan, letters and boxes from the 2023 and 2025
+// aerial photos. Colours, walls and rails: open photos of 2014 and 2021 and press photos of 2026. All of it is drawn in the stadium's own directions: u across the field (east), v along it (south).
+// The real field lies 5.3 m below the street. The model's ground is flat, so the lower rows are pressed together to 72 % of their height; above that nothing is squeezed.
+for (const [k, c] of Object.entries({ turf2: 0x528548, paint: 0xe9e9e4, navyp: 0x1d2b4d, bench: 0xc3c8ca, tread: 0x969c9f, underb: 0x646a6e, tanb: 0xc6bda6, tantread: 0x9a927f, step: 0xa9aeb0, seatback: 0xd0582e, screen: 0x14181f, void: 0x24262a, optic: 0xd7e021, poleb: 0x202326, raw: 0xb3aea2 })) LOOK[k] = { mat: ['void', 'screen'].includes(k) ? MAT.stucco : MAT.flat, color: new THREE.Color(c) };
+LOOK.turf = { mat: MAT.flat, color: LOOK.turf.color }; LOOK.illini = { mat: MAT.flat, color: LOOK.illini.color }; // flat: snow lies on them in winter
+
+const CX = -745.47, CZ = 895.2, COS = Math.cos(0.01434), SIN = Math.sin(0.01434), toUV = (x, z) => [(x - CX) * COS - (z - CZ) * SIN, (x - CX) * SIN + (z - CZ) * COS], fromUV = ([u, v]) => [CX + u * COS + v * SIN, CZ - u * SIN + v * COS];
+const toModel = (h) => (h < 8.6 ? 0.72 * h : h < 17.4 ? 6.19 + 0.944 * (h - 8.6) : h - 2.9); // height above the real field -> height in the model
+const LOW = [0.53, 0.7, 0.88, 1.05, 1.22, 1.41, 1.6, 1.79, 2, 2.21, 2.42, 2.63, 2.85, 3.07, 3.29, 3.49, 3.71, 3.95, 4.16, 4.39, 4.62, 4.86, 5.08, 5.32, 5.56, 5.79, 6.03, 6.26, 6.51, 6.72, 6.95, 7.18, 7.43, 7.68, 7.93, 8.19, 8.45, 8.7, 8.96, 9.23, 9.48]; // bench tops
+const AISLES = Array.from({ length: 9 }, (_, i) => -48.47 + 13.97 * i).slice(0, 8), BEND = [63.4, 70.7, 78.1, 86.2, 98.8, 112.1, 125.4]; // along the straight stands, and on round the bend
+// The bowl's rows are parallel curves: straight, a tight corner, a wide arc. p runs along them from the north end (in m on the straight), a = metres back from the first row.
+const RC = 4.24, RB = 88.41, UC = 34.49, VC = 62.83, VB = -13.95, TURN = 24.19, PC = VC + (90 - TURN) * 0.35, PM = PC + TURN * 1.9, rad = Math.PI / 180;
+const bowl = (s) => (a, p) => { if (p <= VC) return [s * (38.73 + a), p]; const big = p > PC, t = (big ? TURN - (p - PC) / 1.9 : 90 - (p - VC) / 0.35) * rad, r = a + (big ? RB : RC); return [s * ((big ? 0 : UC) + r * Math.sin(t)), (big ? VB : VC) + r * Math.cos(t)]; };
+const pWall = (a) => PC + (TURN - Math.asin(35 / (RB + a)) / rad) * 1.9; // where a row meets the wall at the foot of the bend, 35 m from the middle
+const perMetre = (a, p) => (p <= VC ? 1 : p > PC ? 1.9 / rad / (RB + a) : 0.35 / rad / (RC + a));
+const PRESS = [[-69.3, -61], [-72.8, -19.5], [-72.8, 20.5], [-69.3, 60.5]]; // front of the press box, which the scan shows bending away from the field in the middle
+const pressAt = (p) => { let i = 0; while (i < 2 && p > PRESS[i + 1][1]) i++; const [a, b] = [PRESS[i], PRESS[i + 1]]; return -(a[0] + ((b[0] - a[0]) * (p - a[1])) / (b[1] - a[1])); };
+
+/** Collects flat pieces per paint. Points are [u, height, v]; n says roughly which way a piece faces. */
+const sheets = (k) => {
+  const S = {}, o = {
+    quad(look, A, B, C, D, n) {
+      const x = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], y = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], d = (x[1] * y[2] - x[2] * y[1]) * n[0] + (x[2] * y[0] - x[0] * y[2]) * n[1] + (x[0] * y[1] - x[1] * y[0]) * n[2];
+      const P = (S[look] ??= []); for (const [u, h, v] of d < 0 ? [A, C, B, A, D, C] : [A, B, C, A, C, D]) P.push(CX + u * COS + v * SIN, h, CZ - u * SIN + v * COS); return o;
+    },
+    /** Quads between two lines of points. */
+    strip(look, a, b, n) { for (let i = 0; i + 1 < a.length; i++) o.quad(look, a[i], a[i + 1], b[i + 1], b[i], n); return o; },
+    flat(look, u0, u1, v0, v1, y) { return o.quad(look, [u0, y, v0], [u1, y, v0], [u1, y, v1], [u0, y, v1], [0, 1, 0]); },
+    block(look, u0, u1, y0, y1, v0, v1, top = look) { for (const [u, s] of [[u0, -1], [u1, 1]]) o.quad(look, [u, y0, v0], [u, y0, v1], [u, y1, v1], [u, y1, v0], [s, 0, 0]); for (const [v, s] of [[v0, -1], [v1, 1]]) o.quad(look, [u0, y0, v], [u1, y0, v], [u1, y1, v], [u0, y1, v], [0, 0, s]); o.flat(top, u0, u1, v0, v1, y1); if (y0 > 1) o.quad(look, [u0, y0, v0], [u1, y0, v0], [u1, y0, v1], [u0, y0, v1], [0, -1, 0]); return o; },
+    /** A wall along points [u, v, foot, top], t thick, with a coping. */
+    wall(look, pts, t, cap = 'smooth') {
+      const N = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [((b[1] - a[1]) / l) * t / 2, (-(b[0] - a[0]) / l) * t / 2]; });
+      const L = (s, h) => pts.map((p, i) => [p[0] + s * N[i][0], p[h], p[1] + s * N[i][1]]), n = [N[0][0], 0, N[0][1]];
+      return o.strip(look, L(1, 2), L(1, 3), n).strip(look, L(-1, 2), L(-1, 3), n.map((q) => -q)).strip(cap, L(1, 3), L(-1, 3), [0, 1, 0]);
+    },
+    done() { for (const [look, P] of Object.entries(S)) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); k.add(g, look); } },
+  };
+  return o;
+};
+
+// Block letters and figures as bars in a box one high: width, then [left, bottom, right, top] or four corners of a slanted bar.
+const TYPE = {
+  I: [0.28, [0, 0, 0.28, 1]], L: [0.62, [0, 0, 0.27, 1], [0.2, 0, 0.62, 0.22]], N: [0.8, [0, 0, 0.25, 1], [0.55, 0, 0.8, 1], [0.1, 1, 0.3, 1, 0.7, 0, 0.5, 0]], O: [0.76, [0, 0.1, 0.26, 0.9], [0.5, 0.1, 0.76, 0.9], [0.09, 0, 0.67, 0.21], [0.09, 0.79, 0.67, 1]],
+  S: [0.72, [0, 0, 0.72, 0.2], [0.46, 0.15, 0.72, 0.5], [0, 0.4, 0.72, 0.6], [0, 0.5, 0.26, 0.85], [0, 0.8, 0.72, 1]], F: [0.62, [0, 0, 0.27, 1], [0.2, 0.79, 0.62, 1], [0.2, 0.42, 0.56, 0.62]], A: [0.78, [0, 0, 0.25, 0.9], [0.53, 0, 0.78, 0.9], [0.1, 0.79, 0.68, 1], [0.2, 0.3, 0.6, 0.5]],
+  M: [0.98, [0, 0, 0.25, 1], [0.73, 0, 0.98, 1], [0.05, 1, 0.3, 1, 0.58, 0.3, 0.4, 0.3], [0.68, 1, 0.93, 1, 0.58, 0.3, 0.4, 0.3]], Y: [0.78, [0.26, 0, 0.52, 0.5], [0, 1, 0.27, 1, 0.52, 0.42, 0.26, 0.42], [0.51, 1, 0.78, 1, 0.52, 0.42, 0.26, 0.42]], T: [0.66, [0.2, 0, 0.46, 1], [0, 0.79, 0.66, 1]],
+  B: [0.74, [0, 0, 0.27, 1], [0.48, 0.08, 0.74, 0.46], [0.48, 0.54, 0.7, 0.92], [0.1, 0, 0.66, 0.2], [0.1, 0.4, 0.66, 0.6], [0.1, 0.8, 0.64, 1]], G: [0.76, [0, 0.1, 0.26, 0.9], [0.09, 0, 0.67, 0.21], [0.09, 0.79, 0.72, 1], [0.5, 0.1, 0.76, 0.5], [0.4, 0.34, 0.76, 0.5]], Z: [0.7, [0, 0, 0.7, 0.2], [0, 0.8, 0.7, 1], [0, 0.2, 0.3, 0.2, 0.7, 0.8, 0.4, 0.8]],
+  U: [0.76, [0, 0.1, 0.26, 1], [0.5, 0.1, 0.76, 1], [0.09, 0, 0.67, 0.21]], P: [0.72, [0, 0, 0.26, 1], [0.1, 0.79, 0.64, 1], [0.1, 0.38, 0.64, 0.58], [0.46, 0.46, 0.72, 0.92]], K: [0.78, [0, 0, 0.26, 1], [0.22, 0.45, 0.5, 0.6, 0.78, 1, 0.5, 1], [0.22, 0.55, 0.5, 0.4, 0.78, 0, 0.5, 0]], E: [0.64, [0, 0, 0.27, 1], [0.2, 0, 0.64, 0.21], [0.2, 0.4, 0.58, 0.6], [0.2, 0.79, 0.64, 1]], D: [0.76, [0, 0, 0.26, 1], [0.1, 0, 0.67, 0.21], [0.1, 0.79, 0.67, 1], [0.5, 0.1, 0.76, 0.9]], R: [0.76, [0, 0, 0.26, 1], [0.1, 0.79, 0.67, 1], [0.1, 0.38, 0.66, 0.58], [0.5, 0.46, 0.76, 0.92], [0.36, 0.42, 0.6, 0.42, 0.78, 0, 0.52, 0]],
+  1: [0.62, [0.2, 0, 0.44, 1], [0.02, 0, 0.62, 0.15], [0.04, 0.72, 0.3, 0.87]], 2: [0.67, [0, 0, 0.67, 0.18], [0, 0.1, 0.22, 0.5], [0, 0.41, 0.67, 0.59], [0.45, 0.5, 0.67, 0.92], [0, 0.82, 0.67, 1]], 3: [0.67, [0, 0, 0.67, 0.18], [0.45, 0.08, 0.67, 0.92], [0.14, 0.41, 0.6, 0.59], [0, 0.82, 0.67, 1]], 4: [0.67, [0.42, 0, 0.65, 1], [0, 0.3, 0.67, 0.47], [0, 0.4, 0.2, 1]], 5: [0.67, [0, 0, 0.67, 0.18], [0.45, 0.08, 0.67, 0.5], [0, 0.41, 0.67, 0.59], [0, 0.5, 0.22, 0.92], [0, 0.82, 0.67, 1]], 0: [0.67, [0, 0.08, 0.22, 0.92], [0.45, 0.08, 0.67, 0.92], [0.08, 0, 0.59, 0.18], [0.08, 0.82, 0.59, 1]],
+};
+/** Writes in block letters h high, centred; map(x, y) puts a spot on the surface, n = where it faces, grow = fatter by so many metres (for an outline underneath). */
+const write = (o, text, h, look, map, n, { slant = 0, grow = 0, wide = 1, gap = 0.14 } = {}) => {
+  const W = h * wide, size = (c) => (TYPE[c]?.[0] ?? 0.4) * W; let x = -([...text].reduce((s, c) => s + size(c) + gap * W, 0) - gap * W) / 2;
+  let i = 0;
+  for (const c of text) {
+    const ink = typeof look === 'string' ? look : look(i++);
+    for (const b of TYPE[c]?.slice(1) ?? []) {
+      const q = b.length === 4 ? [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] : [0, 2, 4, 6].map((i) => [b[i], b[i + 1]]), mx = q.reduce((s, p) => s + p[0], 0) / 4, my = q.reduce((s, p) => s + p[1], 0) / 4;
+      o.quad(ink, ...q.map(([a, e]) => { const y = e * h + Math.sign(e - my) * grow; return map(x + a * W + Math.sign(a - mx) * grow + slant * y, y); }), n);
+    }
+    x += size(c) + gap * W;
+  }
+};
+
+/** Rows of benches. T: { path(a, p) -> [u, v], n, a(k): how far back row k is, h(k): its bench top, aisles, doors: [p, first a, last a, floor], range(k): stretches [from, to], bends: where the rows turn, paint } */
+const rows = (o, T) => {
+  const { path, bends = [], aisles = [], doors = [], paint = ['bench', 'tread'] } = T, up = [0, 1, 0], hAt = (a) => { const k = Math.max(0, Math.min(T.n - 1.001, (a - T.a(0)) / (T.a(1) - T.a(0)))), i = Math.floor(k); return T.h(i) + (T.h(i + 1) - T.h(i)) * (k - i); };
+  const line = (a, h, ps) => ps.map((p) => { const [u, v] = path(a, p); return [u, toModel(h), v]; }), toField = (a, p) => { const [u, v] = path(a, p), [x, z] = path(a - 1, p); return [x - u, 0, z - v]; };
+  const free = (k, from, to) => { // what is left of a stretch of row k between the aisles and stair openings
+    const a = T.a(k), cut = [...aisles.filter(([, a0, a1]) => a > a0 && a < a1).map(([p]) => [p, 0.55]), ...doors.filter(([, a0, a1]) => a > a0 && a < a1).map(([p]) => [p, 1.25])].map(([p, w]) => [p - w * perM(a, p), p + w * perM(a, p)]).sort((x, y) => x[0] - y[0]), out = [];
+    let at = from; for (const [c, d] of cut) { if (d <= at) continue; if (c >= to) break; if (c - at > 0.3) out.push([at, c]); at = d; } if (to - at > 0.3) out.push([at, to]); return out;
+  }, perM = T.perMetre ?? (() => 1), cutUp = ([p0, p1]) => [p0, ...bends.filter((b) => b > p0 + 0.2 && b < p1 - 0.2), p1];
+  for (let k = 0; k < T.n; k++) for (const [from, to] of T.range(k)) for (const run of free(k, from, to)) {
+    const a = T.a(k), h = T.h(k), d = T.a(1) - T.a(0), ps = cutUp(run); // the plank's top and front edge, the dark below it, the floor in front
+    const n = toField(a, (run[0] + run[1]) / 2); o.strip(paint[0], line(a - 0.21, h, ps), line(a + 0.21, h, ps), up).strip(paint[0], line(a - 0.21, h - 0.1, ps), line(a - 0.21, h, ps), n).strip('underb', line(a - 0.1, h - 0.42, ps), line(a - 0.1, h - 0.1, ps), n).strip(paint[1], line(a - d + 0.1, h - 0.42, ps), line(a - 0.1, h - 0.42, ps), up);
+  }
+  for (const [p, a0, a1] of aisles) for (let k = 0; k < T.n; k++) { // aisle steps
+    const a = T.a(k), w = 0.56 * perM(a, p), d = T.a(1) - T.a(0); if (a < a0 || a > a1 || doors.some(([q, b0, b1]) => q === p && a > b0 && a < b1)) continue;
+    const ps = [p - w, p + w], h = T.h(k) - 0.42, below = k ? T.h(k - 1) - 0.42 : h - 0.2; o.strip('step', line(a - 0.45, h, ps), line(a - 0.45 + d, h, ps), up).strip(paint[1], line(a - 0.45, below, ps), line(a - 0.45, h, ps), toField(a, p));
+  }
+  for (const [p, a0, a1, floor] of doors) { // stair openings: floor, dark doorway, low walls that climb with the rows
+    const w = 1.05 * perM((a0 + a1) / 2, p), e = 0.16 * perM((a0 + a1) / 2, p), as = [0, 0.33, 0.67, 1].map((t) => a0 + (a1 - a0) * t), n = toField(a1, p), side = path(a0, p + 1).map((q, i) => q - path(a0, p)[i]);
+    const ramp = (q, y) => as.map((a) => { const [u, v] = path(a, q); return [u, y ?? toModel(hAt(a)) + 0.6, v]; }); o.strip('void', ramp(p - w, toModel(floor)), ramp(p + w, toModel(floor)), up);
+    for (const s of [-1, 1]) { const inn = p + s * w, out = p + s * (w + e), dir = [side[0], 0, side[1]].map((q) => q * s); o.strip('silver', ramp(inn, toModel(floor)), ramp(inn), dir.map((q) => -q)).strip('silver', ramp(out, toModel(floor)), ramp(out), dir).strip('silver', ramp(inn), ramp(out), up); }
+    const ps = [p - w - e, p + w + e], top = hAt(a1); o.strip('void', line(a1, floor, ps), line(a1, top, ps), n).strip('silver', line(a1 - 0.02, top - 0.1, ps), line(a1 - 0.02, top + 0.95, ps), n).strip('silver', line(a1, top - 0.4, ps), line(a1, top + 0.95, ps), n.map((q) => -q));
+  }
+  return { free, line, cutUp, hAt, toField };
+};
+
+// Orange seat backs, where the aerial photo of 14 September 2025 shows orange (each mark is 1.2 m of a row; the row can be one off, as the photo looks slightly from the side):
+// per row its number, then place and length along the row, all in base 36.
+const SEATS = { E: '0a1y2|0b1y3|0c1z1|0e2a1|0f2012a13v1462|0g1q21z2471|0h1b11f21n11z32723s14914g2|0i1b11m21z32723x34c14g2|0j1m21z32723x24034c1|0k1911w1272412|0l191271|0m1p1|0n0v11p1|0o261|0p2212614e3|0q2613j1|0r1u1|0s261|0v1u11z22i13m13t1|0w1z2|0x1c11n11z2|0y1m2|0z1c11n1|101c1|113l1|123k2|133k13m13q1|153f1|163f1', W: '040k10o30s61k1|050k10nb1711y12y1302|060c10g10k10nb1b11y1|070d10oa1b21y1362|080d10k20nb1k21n11y22m12y3|090oa1011i11l11o11y22j1|0a0o21011g11i21o11z22j1|0b0c10w20z21611g31o11v21z22622m13223d1|0c0u40z11611911g21p11z12632x2322|0d0c20v1161182271|0e0c10f20v11821m21z12112b2333|0f0p10v31821m21w11z12b22i13423v24014314514d4|0g0v31011821k12j23414544b14d4|0h0i10k11111911h11j22012542c22j24714g2|0i0p10v11111621g11u11z22722c32i34h1|0j0g20p10v21021531k21o11u12b42i33q1|0k0d50p11021641i11k21o12b52j13p1|0l0e10q11021731c21t12522e12g12j1|0m0e10g10p21021541d11t1201243|0n0f10r20u11541f21o11t1241371|0o0f10k10p61531f11i11s22012g3|0p0k20p20t11121611i11u22012442g33v1483|0q0k10o20s21121611g11u21z22442h22n12y1484|0r0h10k10o30t21031411f21s41z12612d12h12m12y13j13o14a1|0s0e10g10k10o31121531e21j11o11s42522d12h22m13n1|0t0e20k10p11011211531d41u22522c12n1|0u0h41021621d31t32512b32g23113623t1|0v0j11021621e11u11z12b32g33533n13t1|0w1z22522c13523d13o13t13v1451|0x1021721c11e11p11u21z12i22m13523t2441|0y0j21021731c11e21u31y12j13523i23t1441|0z0j30o50w21021521821c11e11j21y12j1352|100p40w2151351411|110c10q30v31c11p12d13513e1432|120o40w21c11p11z1431|133p1|143313p1|153p1', WU: '020k10s32m4|030910j30s31311611c11g21y2|040920c10j31221h1212|050920c10j11211f2|060911e5|070s10v11011d6|080v11011e11k1' };
+const seatBacks = (o, R, T, text) => { for (const row of text.split('|')) { const k = parseInt(row.slice(0, 2), 36), a = T.a(k), h = T.h(k); for (let i = 2; i < row.length; i += 3) { const p = -62 + 1.2 * parseInt(row.slice(i, i + 2), 36); for (const [from, to] of T.range(k)) for (const run of R.free(k, Math.max(from, p), Math.min(to, p + 1.2 * parseInt(row[i + 2], 36)))) {
+  const ps = R.cutUp(run), n = R.toField(a, run[0]), top = h + 0.4 / (toModel(h + 0.5) - toModel(h)) / 2; o.strip('seatback', R.line(a - 0.23, h + 0.05, ps), R.line(a + 0.17, h + 0.05, ps), [0, 1, 0]).strip('seatback', R.line(a + 0.17, h, ps), R.line(a + 0.22, top, ps), n).strip('seatback', R.line(a + 0.19, h - 0.05, ps), R.line(a + 0.24, top, ps), n.map((q) => -q)); } } } };
+const field = (o) => {
+  const yd = 0.9144, G = 50 * yd, W = 24.384, y1 = 0.24, y2 = 0.3, y3 = 0.35, up = [0, 1, 0], F = (look, u0, u1, v0, v1, y = y1) => o.flat(look, u0, u1, v0, v1, y);
+  // Turf from wall to wall, then every second five yards a touch lighter, as in both aerial photos.
+  const side = []; for (const p of [VC, 66, 69, 73, 78, 83, pWall(-1)]) side.push(bowl(1)(-1, p)); for (let u = 35; u > 0; u -= 5) side.push([u, VB + Math.sqrt((RB + 9.6) ** 2 - u * u)]);
+  F('turf', -37.73, 37.73, -67.5, VC, 0.18); for (let i = 0; i + 1 < side.length; i++) { const [a, b] = [side[i], side[i + 1]]; o.quad('turf', [a[0], 0.18, a[1]], [-a[0], 0.18, a[1]], [-b[0], 0.18, b[1]], [b[0], 0.18, b[1]], up); }
+  const e = side.at(-1); o.quad('turf', [e[0], 0.18, e[1]], [-e[0], 0.18, e[1]], [0, 0.18, VB + RB + 9.6], [0, 0.18, VB + RB + 9.6], up);
+  for (let i = 1; i < 20; i += 2) F('turf2', -W, W, -G + i * 5 * yd, -G + (i + 1) * 5 * yd, 0.21);
+  for (const s of [-1, 1]) {
+    F('illini', -W, W, Math.min(s * G, s * 60 * yd), Math.max(s * G, s * 60 * yd)); F('paint', -W - 1.83, W + 1.83, Math.min(s * 60 * yd, s * (60 * yd + 1.83)), Math.max(s * 60 * yd, s * (60 * yd + 1.83)));
+    F('paint', s > 0 ? W : -W - 1.83, s > 0 ? W + 1.83 : -W, -60 * yd, 60 * yd);
+    const word = (x, y) => [s * -x, y2, s * (47.7 + y)]; // letters stand with their tops towards the end line
+    write(o, 'ILLINOIS', 5.2, 'paint', word, up, { slant: 0.25, grow: 0.28, wide: 1.12, gap: 0.16 }); write(o, 'ILLINOIS', 5.2, 'navyp', (x, y) => { const [u, , v] = word(x, y); return [u, y3, v]; }, up, { slant: 0.25, wide: 1.12, gap: 0.16 });
+    // team areas between the 20-yard lines: a white frame and the slanted stripes beside the sideline
+    const u = (a, b) => (s > 0 ? [a, b] : [-b, -a]), T = 30 * yd; F('paint', ...u(31.7, 32.9), -T - 1.2, T + 1.2); for (const t of [-1, 1]) F('paint', ...u(26.2, 31.7), Math.min(t * T, t * (T + 1.2)), Math.max(t * T, t * (T + 1.2)));
+    F('paint', ...u(28.2, 28.32), -T, T); for (let v = -T + 0.6; v < T - 2; v += 2.34) o.quad('paint', [s * 26.2, y1, v + 1.9], [s * 26.2, y1, v + 2.2], [s * 28.2, y1, v + 0.3], [s * 28.2, y1, v], up);
+    for (const t of [-1, 1]) write(o, s === t ? 'ZUPPKE FIELD' : 'GIES MEMORIAL STADIUM', 0.95, (i) => (s !== t && i < 4 ? 'illini' : 'navyp'), (x, y) => [s * 25.3 + t * (y - 0.47), y2, t * (36.5 + x)], up, { wide: 0.78 }); // on the white border, as in 2026
+  }
+  for (let i = -10; i <= 10; i++) F(Math.abs(i) === 6 ? 'illini' : 'paint', -W, W, i * 5 * yd - 0.08, i * 5 * yd + 0.08, y1 + 0.02); // the 20-yard lines are orange
+  for (let i = -49; i < 50; i++) if (i % 5) for (const u of [-W + 0.41, -W + 18.288, W - 18.288, W - 0.41]) F('paint', u - 0.305, u + 0.305, i * yd - 0.06, i * yd + 0.06); // hash marks 60 ft from the sidelines
+  for (let i = -4; i <= 4; i++) for (const s of [-1, 1]) { // figures 6 ft high, tops 9 yards from the sideline
+    const n = String(50 - Math.abs(i) * 10), on = (x, y) => [s * (W - 8.23 + 1.83 - y), y1, i * 10 * yd - s * x]; for (const [c, x] of [[n[0], -0.86], ['0', 0.86]]) write(o, c, 1.83, 'paint', (a, b) => on(a + x, b), up);
+    if (i) { const t = -Math.sign(i) * s; o.quad('paint', on(t * 1.75, 1.6), on(t * 1.75, 1.1), on(t * 2.6, 1.35), on(t * 2.6, 1.35), up); }
+  }
+  // Midfield: the outline of the state, lying on its side with north to the east, and the block I. Traced from the public 2023 aerial photo.
+  const S = [[-735, 890.8], [-735, 899.1], [-737.8, 899.8], [-748.8, 899.8], [-750, 899.2], [-752.5, 898.3], [-753.4, 897.5], [-754.7, 897.3], [-754.3, 896.3], [-755.1, 895.1], [-754.4, 894.4], [-753, 894.3], [-751.9, 893], [-750.8, 891.9], [-748.8, 892.4], [-748.3, 891.3], [-747, 890.5], [-745.8, 889.1], [-744.1, 888.4], [-742.2, 888.8], [-740.9, 890], [-739.3, 889.7], [-738.6, 891.3], [-737.2, 892.4], [-735, 890.8]].map(([x, z]) => toUV(x - 0.47, z - 0.3));
+  for (let i = 0; i + 1 < S.length; i++) { const [a, b] = [S[i], S[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (-(b[1] - a[1]) / l) * 0.16, nz = ((b[0] - a[0]) / l) * 0.16; o.quad('paint', [a[0] + nx, y2, a[1] + nz], [b[0] + nx, y2, b[1] + nz], [b[0] - nx, y2, b[1] - nz], [a[0] - nx, y2, a[1] - nz], up); }
+  for (const [look, g, y] of [['navyp', 0.22, y2], ['illini', 0, y3]]) for (const [a, b, c, d] of [[-3.3, -0.9, -2.7, 2.7], [2.6, 5, -2.7, 2.7], [-1.2, 3, -1.45, 1.45]]) F(look, a - g, b + g, c - g, d + g, y);
+  for (const [u, v] of [[11.4, -22.4], [-11.2, 23.2]]) write(o, 'B1G', 3, 'paint', (x, y) => [u - 1.5 + y, y2, v + x], up, { wide: 1.05 });
+  write(o, 'FAMILLY', 4.5, (i) => (i < 3 || i > 5 ? 'navyp' : 'illini'), (x, y) => [-x, y1, 67.6 + y], up, { slant: 0.25, wide: 1.17, gap: 0.14 });
+};
+
+const posts = (k) => { // goal posts: 18 ft 6 in apart, bar at 10 ft, 30 ft above it as in the scan; behind them the poles of the ball nets
+  const tube = (r, u, y0, y1, v, look, ax) => { const g = new THREE.CylinderGeometry(r, r, y1 - y0, 6); if (ax === 'u') g.rotateZ(Math.PI / 2); if (ax === 'v') g.rotateX(Math.PI / 2); const q = ax ? [u, y0, v] : [u, (y0 + y1) / 2, v]; k.add(g.rotateY(0.01434).translate(CX + q[0] * COS + q[2] * SIN, q[1], CZ - q[0] * SIN + q[2] * COS), look); };
+  for (const s of [-1, 1]) { const v = s * 54.7; for (const u of [-2.82, 2.82]) tube(0.07, u, 3.2, 12.4, v, 'optic'); tube(0.09, 0, 3.2, 3.2 + 5.7, v, 'optic', 'u'); tube(0.1, 0, 0.2, 3, v + s * 1.7, 'optic'); tube(0.1, 0, 3.1, 3.1 + 1.8, v + s * 0.85, 'optic', 'v'); tube(0.28, 0, 0.2, 2, v + s * 1.7, 'navyp'); for (const u of [-6, 6]) tube(0.09, u, 0.2, 18.5, s * 60, 'poleb'); }
+};
+
+const stands = (o) => {
+  const up = [0, 1, 0], V0 = -62.5, lowH = (k) => (k < 41 ? LOW[k] : 9.48 + 0.27 * (k - 40)), a = (k) => 0.6575 * k, bends = [VC, 65.1, 67.4, 69.7, 72, 74.3, 76.6, 78.9, 81.2, 83.5, PC, 92.4, 105.5, 118.8, 128.6];
+  for (const s of [1, -1]) {
+    const path = bowl(s), far = (k) => { let p = 63; while (Math.abs(path(a(k), p)[0]) > 66.2 && p < 95) p += 0.25; return p; }; // the towers cut the last rows short
+    const T = { path, n: 50, a, h: lowH, perMetre, bends, range: (k) => {
+      if (k < 15) return [[V0, pWall(a(k))]]; if (k > 21 && k < 25) return [[V0, 77.2]]; if (k < 39) return [[V0, PM]];
+      if (k < 41) return s > 0 ? [[V0, PM]] : [[V0, -20.5], [26, PM]]; return s > 0 ? [[V0 + 1, 62], [far(k), PM]] : [[far(k), PM]]; },
+    aisles: [...AISLES.map((p) => [p, -1, s > 0 ? 33 : 26.5]), ...BEND.map((p) => [p, p > 80 ? 9.7 : -1, p > 80 ? 33 : p > 66 ? 28 : 26.5])].flatMap(([p, x, y]) => (p > 78 ? [[p, x, 14], [p, 16.3, y]] : [[p, x, y]])), doors: [...AISLES, ...BEND].map((p) => [p, p > 78 ? 16.4 : 15.5, 21.3, 5.2]) };
+    const R = rows(o, T); seatBacks(o, R, T, s > 0 ? SEATS.E : SEATS.W);
+    // walk round the bend at the level of the stair openings, with its rail, and the rail along the top
+    const w = [77.2, 78.9, 81.2, 83.5, PC, 92.4, 98.8, 105.5, 112.1, 118.8, 125.4, PM], L = (q, h, ps = w) => ps.map((p) => { const [u, v] = path(q, p); return [u, h, v]; }), n = R.toField(14, 110); o.strip('step', L(14.1, toModel(5.07)), L(16.3, toModel(5.07)), up).strip('underb', L(14.1, toModel(4.4)), L(14.1, toModel(5.07)), n).strip('underb', L(16.3, toModel(5.07)), L(16.3, toModel(5.4)), n);
+    const top = []; for (let p = 88; p < PM - 1; p += 1.9) top.push(p); top.push(PM); const rail = (q, y, ps) => { for (const h of [0.5, 1]) o.strip('panel', L(q, y + h - 0.05, ps), L(q, y + h + 0.05, ps), n).strip('panel', L(q + 0.02, y + h - 0.05, ps), L(q + 0.02, y + h + 0.05, ps), n.map((x) => -x)); };
+    rail(14.15, toModel(5.07), w); rail(32.8, toModel(11.9) - 0.1, top); for (const p of top) { const [u, v] = path(32.8, p); o.block('panel', u - 0.05, u + 0.05, toModel(11.9) - 0.3, toModel(11.9) + 0.95, v - 0.05, v + 0.05); }
+    // walls round the field: navy boards, as in 2026
+    const f = [V0 - 0.5, ...bends.filter((b) => b < pWall(-1)), pWall(-1)]; o.strip('navyp', L(-1, 0, f), L(-1, 0.95, f), [-s, 0, 0]).strip('smooth', L(-1, 0.95, f), L(-0.7, 0.95, f), up).strip('smooth', L(-0.7, 0, f), L(-0.7, 0.95, f), [s, 0, 0]).strip('tread', L(-0.7, 0.1, f), L(-0.2, 0.1, f), up);
+    const cut = [-1, 1, 3, 5, 7, 9.4].map((q) => { const [u, v] = path(q, pWall(q)); return [u, v, 0, toModel(R.hAt(Math.max(0, q))) + 0.35]; }); o.wall('navyp', cut, 0.3);
+    const arc = []; for (let x = 35; x > 0; x -= 5) arc.push(x); arc.push(0); const A = (y, d = 0) => arc.map((x) => [s * x, y, VB + Math.sqrt((RB + 9.4 - d) ** 2 - x * x)]); o.strip('navyp', A(0), A(toModel(3.7)), [0, 0, -1]).strip('smooth', A(toModel(3.7)), A(toModel(3.7), -0.4), up);
+    // outside, under the last rows: concrete piers and a beam round a dark hollow (photos of 2013 and 2026; the pier spacing is a guess)
+    const out = [80, 81.2, 82.5, 84, PC, 89, 92.4, 98.8, 105.5, 112.1, 118.8, 125.4, PM].filter((p) => Math.abs(path(32.9, p)[0]) < 67.6), m = n.map((x) => -x); o.strip('void', L(32, 0, out), L(32, toModel(11.4), out), m).strip('raw', L(32.95, toModel(11.9) - 1.1, out), L(32.95, toModel(11.9), out), m).strip('raw', L(32.95, toModel(11.9), out), L(32.5, toModel(11.9), out), up).strip('underb', L(32.95, toModel(11.9) - 1.1, out), L(32, toModel(11.9) - 1.1, out), [0, -1, 0]);
+    for (let p = out[0] + 0.6; p < PM; p += 4.8) { const [u, v] = path(32.6, p); o.block('raw', u - 0.4, u + 0.4, 0, toModel(11.9) - 1, v - 0.4, v + 0.4); }
+    // end wall beside the north corner
+    o.wall('brick', [0, 0.33, 0.67, 1].map((t) => [s * (37.8 + 27.6 * t), V0 - 0.7, 0, toModel(R.hAt(26.7 * t)) + 0.75]), 0.6);
+  }
+  // the board wall at the south: orange and white lettering beside the dark way out in the middle
+  const onArc = (at, y0) => (x, y) => { const u = at - x; return [u, y0 + y, VB + Math.sqrt((RB + 9.3) ** 2 - u * u)]; }, S = [0, 0, -1]; write(o, 'ILLINOIS FOOTBALL', 1.05, 'illini', onArc(13.7, 0.8), S, { slant: 0.15, wide: 0.92 }); write(o, 'GIES MEMORIAL STADIUM', 1.15, (i) => (i < 4 ? 'illini' : 'paint'), onArc(-13.4, 0.8), S, { wide: 0.9 });
+  write(o, 'I', 1.3, 'illini', onArc(-33, 0.7), S, { wide: 1.4 });
+  for (const c of [27.7, -26.8]) for (const [i, look] of ['illini', 'paint', 'illini'].entries()) o.quad(look, ...[[0, 0.1], [1.2, 0.1], [0.5, 2.5], [-0.7, 2.5]].map(([x, y]) => onArc(c - (i - 1) * 1.25, 0)(x, y)), S);
+  o.quad('void', ...[[-4.1, 0], [4.1, 0], [4.1, 2.35], [-4.1, 2.35]].map(([x, y]) => onArc(0.1, 0)(x, y)), S);
+
+  // Upper decks: east to its full height, west up to the press box. Under their front edge the lower stands go on in the shade.
+  const Yd = 13.5, eastH = (k) => (k ? 17.91 + 0.4175 * (k - 1) : 17.67), westH = (k) => (k ? 17.87 + 0.42 * (k - 1) : 17.62);
+  const E = { path: (q, p) => [66.45 + q, p], n: 40, a: (k) => 0.6595 * k, h: eastH, aisles: AISLES.map((p) => [p, -1, 27]), doors: AISLES.map((p) => [p, 10.4, 13.6, 23.75]), range: () => [[-63, 63]] }; rows(o, E);
+  const we = (k) => { const need = 66.3 + 0.673 * k + 0.4, out = []; let from = null; for (let p = -63; p <= 63; p += 0.5) { const ok = pressAt(p) > need; if (ok && from === null) from = p; if (!ok && from !== null) { out.push([from, p]); from = null; } } if (from !== null) out.push([from, 63]); return out; };
+  const Wt = { path: (q, p) => [-66.3 - q, p], n: 10, a: (k) => 0.673 * k, h: westH, aisles: AISLES.map((p) => [p, -1, pressAt(p) - 66.8]), range: we, paint: ['tanb', 'tantread'] }, RW = rows(o, Wt); seatBacks(o, RW, Wt, SEATS.WU);
+  for (const s of [1, -1]) {
+    const u = (q) => s * q, back = s > 0 ? 71.6 : 71, foot = toModel(s > 0 ? 11.9 : 12.2), bay = (q, y0, y1, look, n) => o.quad(look, [u(q), y0, -63.4], [u(q), y1, -63.4], [u(q), y1, 63.4], [u(q), y0, 63.4], [n * s, 0, 0]);
+    bay(65.2, Yd, toModel(17.95), 'screen', -1); bay(65.65, toModel(17.2), toModel(17.95), 'smooth', 1); o.flat('smooth', Math.min(u(65.2), u(65.65)), Math.max(u(65.2), u(65.65)), -63.4, 63.4, toModel(17.95)); o.flat(s > 0 ? 'tread' : 'tantread', Math.min(u(65.65), u(66.3)), Math.max(u(65.65), u(66.3)), -63.4, 63.4, toModel(17.22)); // front edge: a ribbon display since 2026
+    o.quad('smooth', [u(65.2), Yd, -63.4], [u(back), Yd, -63.4], [u(back), Yd, 63.4], [u(65.2), Yd, 63.4], [0, -1, 0]); bay(back, s > 0 ? foot - 0.6 : 6.5, Yd, 'void', -1);
+    for (const p of AISLES) o.block('smooth', Math.min(u(66.3), u(66.8)), Math.max(u(66.3), u(66.8)), s > 0 ? 7 : foot, Yd, p - 0.25, p + 0.25);
+  }
+  // West: brick wall behind the last row, standing forward in the middle, with the club seats above it
+  const by = toModel(12.3); for (const [v0, v1, q] of [[-63, -20.5, 65.5], [-20.5, 26, 63.9], [26, 63.4, 65.5]]) { o.quad('brick', [-q, 6, v0], [-q, 6, v1], [-q, by, v1], [-q, by, v0], [1, 0, 0]).flat('smooth', -q - 0.4, -q, v0, v1, by).flat('void', -71, -q - 0.4, v0, v1, by - 0.4); }
+  for (const v of [-20.5, 26]) o.quad('brick', [-63.9, 6, v], [-65.5, 6, v], [-65.5, by, v], [-63.9, by, v], [0, 0, Math.sign(v)]);
+  for (let i = 0; i < 5; i++) for (const [q, y] of [[64.8, 0.1], [65.7, 0.4], [66.6, 0.7]]) o.block('navyp', -q - 0.45, -q, by - 0.4, by + y, -19.5 + i * 9.1, -12.2 + i * 9.1); // five blocks of blue seats, counted in the 2021 photo
+  // The open gallery between the seats and the white front of the press box
+  for (let i = 0; i < 3; i++) { const [A, B] = [PRESS[i], PRESS[i + 1]], g = (q) => toModel(westH(Math.max(0, (-q[0] - 66.8) / 0.673))) - 0.3, P = (q, y, d) => [q[0] + d, y, q[1]], n = [1, 0, 0], m = Math.round((B[1] - A[1]) / 7); o.quad('void', P(A, g(A), 0.08), P(B, g(B), 0.08), P(B, 27, 0.08), P(A, 27, 0.08), n).quad('smooth', P(A, g(A), 0.2), P(B, g(B), 0.2), P(B, g(B) + 1.5, 0.2), P(A, g(A) + 1.5, 0.2), n); for (let j = 0; j <= m; j++) { const t = j / m, q = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]; o.block('smooth', q[0] - 0.3, q[0] + 0.45, g(q), 27, q[1] - 0.35, q[1] + 0.35); } }
+  // Side walls and the parapet of the upper decks
+  for (const v of [-63.4, 63.6]) { o.wall('brick', [65.2, 72, 79, 86, 93].map((q) => [q, v, Yd, toModel(eastH((q - 66.45) / 0.6595)) + 0.75]), 0.6); o.wall('brick', [65.2, 69].map((q) => [-q, v, Yd, toModel(westH((q - 66.3) / 0.673)) + 0.75]), 0.6); }
+  o.block('brick', 92.5, 93.2, 24, toModel(35) - 0.25, -63.4, 63.6).block('smooth', 92.4, 93.3, toModel(35) - 0.25, toModel(35), -63.4, 63.6);
+};
+
+const northStand = (o) => { // concrete with benches of its own: 28 rows 0.76 m deep above a walk, a low stand in front, the name of the field on the wall
+  const cross = [-30.5, -15.25, 0, 15.25, 30.5], low = [-22.9, -7.6, 7.6, 22.9], paint = ['bench', 'raw'], N = [0, 0, 1], y0 = toModel(5.72), yw = toModel(8.35), wall = (look, u0, u1, a, b, v, n = N) => o.quad(look, [u0, a, v], [u1, a, v], [u1, b, v], [u0, b, v], n);
+  rows(o, { path: (q, p) => [p, -76.55 - q], n: 28, a: (k) => 0.757 * k, h: (k) => 8.43 + 0.393 * k, aisles: cross.map((p) => [p, -1, 22]), range: () => [[-37.8, 37.8]], paint });
+  rows(o, { path: (q, p) => [p, -68.35 - q], n: 4, a: (k) => 0.99 * k, h: (k) => 3.38 + 0.34 * k, aisles: low.map((p) => [p, -1, 5]), range: () => [[-29.9, 30.4]], paint });
+  o.flat('raw', -38, 38, -75.8, -72.1, y0); wall('brick', -30.5, 31, toModel(4.2), y0 + 0.7, -72.1); o.flat('smooth', -30.5, 31, -72.4, -72.1, y0 + 0.7); wall('brick', -38, 38, y0, yw, -75.8); o.flat('smooth', -38, 38, -76.2, -75.8, yw);
+  for (const u of [-28, -14, 0, 14, 28]) wall('void', u - 1.6, u + 1.6, y0, y0 + 1.55, -75.75); // ways in, seen in the 2014 photo
+  for (const [a, b] of [[-38, -30.5], [31, 38]]) o.block('brick', a, b, 0, y0, -75.8, -71.9, 'raw');
+  o.block('brick', -30.5, 31, 0, toModel(3.75), -67.1, -66.6, 'smooth').flat('raw', -30.5, 31, -68, -67.1, toModel(3.05)); for (const u of [-30.5, 31]) o.quad('brick', [u, 0, -66.6], [u, 0, -72.1], [u, y0 + 0.7, -72.1], [u, toModel(3.75), -66.6], [Math.sign(u), 0, 0]);
+  wall('smooth', -9.5, 9.5, 0.15, toModel(3.7), -66.5); write(o, 'ZUPPKE FIELD', 1.05, 'raw', (x, y) => [x, 0.95 + y, -66.42], N, { wide: 0.95, gap: 0.3 }); for (const c of [-15.5, 15.5]) { wall('silver', c - 5, c + 5, 0.15, 1.95, -66.52); for (let i = 0; i < 8; i++) wall('void', c - 4.9 + i * 1.235, c - 3.8 + i * 1.235, 0.25, 1.85, -66.46); }
+  for (const u of [-38.2, 38.2]) o.wall('raw', [-75.8, -82, -90, -98.6].map((v) => [u, v, 0, toModel(8.43 + 0.519 * (-76.5 - v)) + 0.75]), 0.5, 'raw');
+  o.block('raw', -38.4, 38.4, 15, toModel(20.8), -98.9, -98.4).block('screen', -27.4, 27.4, toModel(20.8) + 0.3, toModel(20.8) + 4.1, -98.9, -98.3); for (let u = -24; u <= 24; u += 8) o.block('poleb', u - 0.12, u + 0.12, toModel(20), toModel(20.8) + 0.4, -98.4, -98.2); // the wide display of 2026 (180 by 12.5 ft)
+  // roofs beside the stand, and the orange awnings over the two ways out to the field
+  o.flat('tread', -62.5, -38.5, -94, -68, 2.62).flat('tread', 38.5, 52.5, -98.4, -68, 2.62); for (const [u0, u1] of [[-62, -36.8], [37.3, 53.5]]) for (let i = 0; i < 8; i++) { const c = (j) => { const t = (Math.PI * j) / 8; return [2.7 + 2 * Math.sin(t), -65.6 - 2 * Math.cos(t)]; }, [ya, va] = c(i), [yb, vb] = c(i + 1); o.quad('illini', [u0, ya, va], [u1, ya, va], [u1, yb, vb], [u0, yb, vb], [0, 1, (va + vb) / 2 + 65.6]); }
+};
+
+/** Everything of the scanned roof that the rows replace goes under the ground; the towers, the press box and the roofs beside them stay. */
+const underRows = (x, y, z) => {
+  const [u, v] = toUV(x, z), q = Math.abs(u), w = Math.abs(v), press = u > -71.2 && u < -65 && w < 62; if ((w > 59 && y > 23.9 && y < 24.5) || (y > 34 && !press)) return y; if (press) return -1; // the towers' roofs lie at 24
+  if (v < -63 && q < 40.2) return -1; if (v >= -64.2 && q < 66.2 && y < 14.6) return -1; if (v > 62 && q < 67.6 && y < 13) return -1;
+  if (w < 63.9 && y > 7 && ((u > 65 && u < 93.4 && !(u > 92.2 && y < 28)) || (u < -65 && u > -80 && y < 24))) return w > 58 ? 13.6 : -1;
+  return y;
+};
+
+// ---------- The board at the south end, new in 2026 ----------
+// Size from the maker (69 by 250 ft). Height (16 m over the field), bend, truss and the three blue steel frames: worked out from press photos of 2026, with the goal post as the scale.
+// How far back it stands is the place of the board before it, whose concrete legs still show in those photos. The picture on it stays dark.
+const board = (at, k) => {
+  const o = sheets(k), y0 = 13.1, y1 = y0 + 21, F = [[-37.9, 104.2], [-19.5, 110.6], [19.5, 110.6], [37.9, 104.2]], line = (d, y) => F.map(([u, v]) => [u, y, v + d]);
+  o.strip('screen', line(0, y0), line(0, y1), [0, 0, -1]).strip('poleb', line(0.9, y0), line(0.9, y1), [0, 0, 1]).strip('poleb', line(0, y1), line(0.9, y1), [0, 1, 0]).strip('poleb', line(0, y0), line(0.9, y0), [0, -1, 0]);
+  for (const s of [-1, 1]) o.quad('poleb', [s * 37.9, y0, 104.2], [s * 37.9, y0, 105.1], [s * 37.9, y1, 105.1], [s * 37.9, y1, 104.2], [s, 0, 0]);
+  const vAt = (u) => (Math.abs(u) < 19.5 ? 110.6 : 110.6 - ((Math.abs(u) - 19.5) * 6.4) / 18.4);
+  for (const u of [-37.4, -33.5, -29, -22.2, -20.6, -17.8, -11.9, -6, 0, 6, 11.9, 17.8, 20.6, 22.2, 29, 33.5, 37.4]) for (const d of [1.2, 4.6]) { const v = vAt(u) + d, low = [22.2, 33.5].includes(Math.abs(u)) ? 0 : y0; o.block('navyp', u - 0.22, u + 0.22, low, y1 - 0.4, v - 0.22, v + 0.22); }
+  for (const [a, b] of [[-37.4, -20.6], [-17.8, 17.8], [20.6, 37.4]]) for (let i = 0; i < 6; i++) { const y = y0 + 0.4 + i * 4, P = (u, d, e) => [u, y + e, vAt(u) + d]; for (const d of [1.2, 4.6]) o.quad('navyp', P(a, d + 0.25, 0), P(b, d + 0.25, 0), P(b, d + 0.25, 0.4), P(a, d + 0.25, 0.4), [0, 0, 1]); o.quad('navyp', P(a, 1.2, 0.4), P(b, 1.2, 0.4), P(b, 4.6, 0.4), P(a, 4.6, 0.4), [0, 1, 0]); }
+  for (const u of [-14.1, -7.6, 7.6, 14.1]) o.block('raw', u - 0.8, u + 0.8, 0, y0 - 1, 110.8, 114.4); o.block('raw', -14.9, 14.9, y0 - 1.2, y0 - 0.1, 111, 114.2); // the concrete legs of the 2013 board, still in use
+  for (const y of [y1 + 0.3, y1 + 2.8]) o.block('navyp', -22.8, 22.8, y, y + 0.25, 111, 111.3); for (let u = -22.8; u < 23; u += 5.7) o.block('navyp', u - 0.12, u + 0.12, y1, y1 + 2.9, 111, 111.3);
+  for (const s of [-1, 1]) { const P = (u, y) => [s * u, y, vAt(u) + 5.1]; o.quad('screen', P(21.3, 18), P(37.3, 18), P(37.3, 27), P(21.3, 27), [0, 0, 1]); } // two displays towards the street, 29.5 by 52.5 ft; which part of the back they hang on is a guess
+  o.done();
+};
+
 const stadium = (at, k) => {
   for (const [x, z, L, y0, y1] of [[-837.3, 860.5, 32, 26, 39.3], [-843.6, 897.5, 26.6, 25.9, 35.2], [-837.2, 896, 18, 35.3, 47.3], [-836.7, 933, 31, 26, 39.3]]) pressRow(at(x, z, 'W', L, y1), y0, y1); // press box over the west stand
-  for (const [xa, za, xb, zb] of [[-825.3, 836, -818.2, 877], [-818.2, 877, -818, 917], [-818, 917, -822.2, 958]]) { const L = Math.hypot(xb - xa, zb - za), y1 = 44, f = at((xa + xb) / 2, (za + zb) / 2, [(zb - za) / L, (xa - xb) / L], L, y1); f.box(-L / 2, L / 2, 27, y1, -0.6, 0, 'white'); for (const y of [28.6, 33.6, 38.8]) glaze(f, -L / 2 + 0.6, L / 2 - 0.6, y, y + 3.4, 16, '1x2 white blue bare', 'white', 0.06); }
+  // the suites' white front with its bands of windows: two storeys, and a third in the middle, where the scan is higher
+  const [A, B, C, D] = PRESS, on = (v) => [-72.75, v]; for (const [p, q, y1, deep] of [[A, B, 39.5, 10.5], [B, on(-9), 39.5, 0.6], [on(-9), on(10), 44.2, 0.6], [on(10), C, 39.5, 0.6], [C, D, 39.5, 10.5]]) {
+    const [xa, za] = fromUV(p), [xb, zb] = fromUV(q), L = Math.hypot(xb - xa, zb - za), f = at((xa + xb) / 2, (za + zb) / 2, [(zb - za) / L, (xa - xb) / L], L, y1); f.box(-L / 2, L / 2, 27, y1, -deep, 0, 'white');
+    for (const y of [28.6, 33.6, 38.8]) if (y + 4 < y1) glaze(f, -L / 2 + 0.6, L / 2 - 0.6, y, y + 3.4, Math.round(L / 2.6), '1x2 white blue bare', 'white', 0.06);
+  }
   tower()(at(-671.5, 810.6, 'N', 18, 24));
-  // the field as the aerial photo shows it: 120 yards by 53 1/3, a line every five yards, orange ends
-  const x0 = -770.2, x1 = -721.4, z0 = 840.2, z1 = 949.9, yd = 0.9144; box(k, -777, -716, 0.05, 0.24, 960, 972, 'turf'); box(k, -783.5, -711.5, 0.05, 0.24, 829.5, 960, 'turf'); box(k, x0, x1, 0.2, 0.28, z0, z0 + 10 * yd, 'illini'); box(k, x0, x1, 0.2, 0.28, z1 - 10 * yd, z1, 'illini');
-  for (let i = 0; i <= 20; i++) { const z = z0 + (10 + i * 5) * yd; box(k, x0, x1, 0.2, 0.31, z - 0.1, z + 0.1, 'white'); }
-  for (const x of [x0, x1]) box(k, x - 0.9, x + 0.9, 0.2, 0.31, z0 - 1, z1 + 1, 'white'); for (const z of [z0, z1]) box(k, x0, x1, 0.2, 0.31, z - 0.9, z + 0.9, 'white');
+  const o = sheets(k); o.flat('white', -91, -71, -53, -19.3, 39.42).flat('white', -91, -71, 20.6, 53.8, 39.42); field(o); stands(o); northStand(o); o.done(); posts(k);
 };
 
 // ---------- Smith Football Center ----------
@@ -139,8 +363,9 @@ export const VENUES = {
   } },
   'State Farm Center': { wall: 'concrete', roof: [2, 2], lift: (x, y) => (x < -806 ? y : Math.min(y, 2)), extra: arena },
   '@-843,951': { wall: 'brick', roof: [1, 2], faces: {
-    'W#0 E#0': colonnade, 'W#4 W#5 E#4 E#5': portal, 'W#1 W#2 E#1 E#2': tower(), 'N#2': tower(6.2), 'S#1': tower(-5), 'S#2': tower(-2),
-  }, extra: stadium },
+    'W#0 E#0': colonnade, 'W#4 W#5 E#4 E#5': portal, 'W#1 W#2 E#1 E#2': tower(), 'N#2': tower(6.2), 'S#1': tower(-5), 'S#2': tower(-2), 'S SE SW S<4 SE<4 SW<4': (f) => { if (f.eave() < 12) f.open(); }, // the round end stands open underneath, drawn with the rows
+  }, trimRoof: underRows, extra: stadium },
+  '@-724,1006': { height: 0.05, lift: () => 0.05, faces: { 'N S E W': (f) => f.open() }, extra: board },
   'Henry Dale & Betty Smith Football Center': SMITH,
   'Ubben Basketball Complex': { wall: 'brick', roof: [2, 2], cornice: [0.5, 0.15, 'smooth'], faces: { 'S#0': wing(-12, 20), 'S#1': wing(-15.6, 7.4) }, extra: ubben },
 

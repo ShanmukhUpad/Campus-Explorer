@@ -1549,10 +1549,10 @@
   "page": "https://commons.wikimedia.org/wiki/File:StateFarmCenter.jpg"
  },
  "@-843,951": {
-  "title": "Memorial Stadium from the north-west; aerial view",
-  "by": "Wikimedia Commons",
-  "lic": "looked at only, not copied",
-  "page": "https://commons.wikimedia.org/wiki/File:MemorialStadiumIllinois.jpg"
+  "title": "Memorial Stadium, Smith Football Performance Center and State Farm Center, University of Illinois.jpg",
+  "by": "Lectrician2",
+  "lic": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Memorial_Stadium,_Smith_Football_Performance_Center_and_State_Farm_Center,_University_of_Illinois.jpg"
  },
  "Henry Dale & Betty Smith Football Center": {
   "title": "Smith Football Center",
@@ -1655,5 +1655,11 @@
   "by": "Wikimedia Commons",
   "lic": "looked at only, not copied",
   "page": "https://commons.wikimedia.org/wiki/File:Illinois_Terminal_Champaign_Illinois.jpg"
+ },
+ "@-724,1006": {
+  "title": "At Illinois, College Football's Largest Videoboard Takes Game-Day Production to a New Scale",
+  "by": "Sports Video Group",
+  "lic": "looked at only, not copied",
+  "page": "https://www.sportsvideo.org/2026/09/02/at-illinois-college-footballs-largest-videoboard-takes-game-day-production-to-a-new-scale/"
  }
 }

@@ -149,13 +149,16 @@ export const LensShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null }, resolution: { value: new THREE.Vector2(1, 1) },
     near: { value: 1 }, far: { value: 1000 }, focus: { value: 500 }, blur: { value: 5 }, useDepth: { value: 1 }, day: { value: 1 },
+    tAO: { value: null }, useAO: { value: 0 }, finish: { value: 0 }, toneMappingExposure: { value: 1 }, // finish: 1 when no glow follows, then the colours are made ready for the screen right here
   },
   vertexShader: quad,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse, tDepth;
+    #include <tonemapping_pars_fragment>
+    uniform sampler2D tDiffuse, tDepth, tAO;
     uniform vec2 resolution;
-    uniform float near, far, focus, blur, useDepth, day;
+    uniform float near, far, focus, blur, useDepth, day, useAO, finish;
     varying vec2 vUv;
+    vec3 scene(vec2 uv) { vec3 c = texture2D(tDiffuse, uv).rgb; return useAO > 0.5 ? c * texture2D(tAO, uv).r : c; } // the scene with its dark creases
     float coc(vec2 uv) { // blur radius in pixels
       if (useDepth < 0.5) return 0.0;
       float z = texture2D(tDepth, uv).x;
@@ -164,7 +167,7 @@ export const LensShader = {
       return blur * resolution.y / 1080.0 * smoothstep(0.16, 0.95, abs(1.0 - focus / d));
     }
     void main() {
-      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      vec3 col = scene(vUv);
       float r0 = coc(vUv), sum = 1.0;
       if (r0 > 0.45) { // sharp pixels need no work at all
         float turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
@@ -172,7 +175,8 @@ export const LensShader = {
           float k = sqrt(float(i) / 14.0), a = float(i) * 2.39996 + turn, r = k * (r0 + 0.5);
           vec2 uv = vUv + vec2(cos(a), sin(a)) * r / resolution;
           float w = smoothstep(r - 0.8, r + 0.8, coc(uv) + 0.35 * r0);
-          col += min(texture2D(tDiffuse, uv).rgb, vec3(4.0)) * w; sum += w;
+          if (w > 0.0) col += min(scene(uv), vec3(4.0)) * w;
+          sum += w;
         }
         col /= sum;
       }
@@ -187,8 +191,62 @@ export const LensShader = {
       vec2 q = (vUv - 0.5) * vec2(1.05, 1.0);
       col *= 1.0 - 0.18 * smoothstep(0.18, 0.75, dot(q, q) * 1.6);
       gl_FragColor = vec4(max(col, 0.0), 1.0);
+      if (finish > 0.5) gl_FragColor = sRGBTransferOETF(vec4(AgXToneMapping(gl_FragColor.rgb), 1.0));
     }`,
 };
+
+// Smooths the picture of dark creases without blurring it across edges. Takes the place of the smoothing shader in three's GTAOPass and
+// does the same, but reads each neighbour's direction from the picture (gba, next to the darkness in r) instead of working it out from
+// nine depths every time.
+// A direction of zero marks a pixel that steadyCreases (below) didn't trust: it counts for nobody and takes the mean of what lies around it.
+export const CreaseBlur = /* glsl */`
+  uniform sampler2D tDiffuse, tDepth, tNoise;
+  uniform vec2 resolution;
+  uniform mat4 cameraProjectionMatrixInverse;
+  uniform float lumaPhi, depthPhi, normalPhi, radius;
+  varying vec2 vUv;
+  const vec3 disk[SAMPLES] = SAMPLE_VECTORS;
+  float depthAt(vec2 uv) { return textureLod(tDepth, uv, 0.0).r; }
+  vec3 place(vec2 uv, float z) { vec4 p = cameraProjectionMatrixInverse * vec4(vec3(uv, z) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+  void main() {
+    float z = depthAt(vUv);
+    if (z == 1.0) discard;
+    vec4 here = textureLod(tDiffuse, vUv, 0.0);
+    vec3 n = here.gba * 2.0 - 1.0, at = place(vUv, z);
+    float turn = textureLod(tNoise, vUv * resolution / vec2(textureSize(tNoise, 0)), 0.0).r * 6.2831853, c = cos(turn), s = sin(turn);
+    bool lone = dot(n, n) < 0.25;
+    float sum = lone ? 0.0 : here.r, total = lone ? 0.0 : 1.0;
+    vec2 around = vec2(0.0); // everything trusted nearby, whichever way it faces
+    mat2 spin = mat2(s, -c, s, c);
+    for (int i = 0; i < SAMPLES; i++) {
+      vec2 uv = vUv + spin * (disk[i].xy * (1.0 + disk[i].z * (radius - 1.0)) / resolution);
+      vec4 there = textureLod(tDiffuse, uv, 0.0);
+      vec3 m = there.gba * 2.0 - 1.0, d = at - place(uv, depthAt(uv));
+      float v = step(0.25, dot(m, m)) * max(1.0 - length(d) / depthPhi, 0.0);
+      float w = lone ? v : pow(max(dot(n, m), 0.0), normalPhi) * max(1.0 - abs(there.r - here.r) / lumaPhi, 0.0) * max(1.0 - abs(dot(d, n)) / depthPhi, 0.0);
+      around += vec2(there.r, 1.0) * v; sum += w * there.r; total += w;
+    }
+    float dark = total > 0.0 ? sum / total : 1.0, near = 1.0 - smoothstep(60.0, 120.0, -at.z);
+    // Near the camera, a pixel that no neighbour agrees with is not trusted either.
+    if (around.y > 0.0) dark = mix(dark, around.x / around.y, near * (1.0 - smoothstep(0.2, 1.0, total - 1.0)));
+    gl_FragColor = vec4(vec3(dark), 1.0);
+  }`;
+
+/**
+ * three's shader for dark creases reads from the depths next to a pixel which way its surface faces. A blade of grass or the ragged
+ * edge of a path can be a single pixel wide: then the depth jumps on both sides, the answer is nonsense and the pixel came out black.
+ * On a flat surface depth changes evenly from pixel to pixel, so a pixel that continues evenly to neither side has no surface to read.
+ * Only near the camera: from table distance everything stays as it was.
+ */
+export const steadyCreases = (shader) => [
+  ['vec3 computeNormalFromDepth(', 'bool lone = false;\nvec3 computeNormalFromDepth('],
+  ['return normalize(cross(dpdx, dpdy));', `
+    float z = -getViewZ(c0), meters = z * z * (cameraFar - cameraNear) / (cameraNear * cameraFar), pixel = 2.0 * z * cameraProjectionMatrixInverse[1][1] / size.y;
+    vec2 jump = vec2(min(dl, dr), min(db, dt)) * meters, slope = 0.5 * abs(vec2(r1 - l1, t1 - b1)) * meters + pixel;
+    lone = max(jump.x / slope.x, jump.y / slope.y) > 1.0 + 1e6 * smoothstep(60.0, 120.0, z);
+    return normalize(cross(dpdx, dpdy));`],
+  ['vec3 viewNormal = getViewNormal(vUv);', 'vec3 viewNormal = getViewNormal(vUv);\nif (lone) { gl_FragColor = vec4(1.0, 0.5, 0.5, 0.5); return; }'],
+].reduce((s, [a, b]) => { if (!s.includes(a)) throw new Error('GTAOShader changed: ' + a); return s.replace(a, b); }, shader);
 
 export const InkShader = {
   name: 'InkShader',

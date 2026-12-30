@@ -4,9 +4,12 @@
 //   Measured (USGS lidar, 2019): block 29.5 m wide with its roof at 16.5 m, dome 36 m across with its cap at 27 m, wings.
 //   From a photo of the north front: columns, doors, windows, panels, cornices, steps and lamps, scaled from the
 //   block's measured width. The sides and back have no openings here because the photo doesn't show them.
+//   Doors and end-bay windows stand 15 cm behind the wall: typical, not measured.
 
 import * as THREE from 'three';
 import { MAT } from './facade.js';
+import { DEEP } from './facades.js';
+import { RECESS } from './facadekit.js';
 
 const C = Object.fromEntries(Object.entries({ brick: 0x8a5646, stone: 0xc9c1ad, copper: 0x74a08d, dome: 0x86a39a, tar: 0x5a5b5e, wood: 0x9b6b43, glass: 0x1c2630,
   lamp: 0xf2efe6, iron: 0x3a3f42, terracotta: 0xcdbf9f, column: 0xcfc8b6, white: 0xd6d5d0 }).map(([k, v]) => [k, new THREE.Color(v)]));
@@ -43,10 +46,21 @@ function foellinger() {
   const box = (u0, u1, y0, y1, z0, z1, look) => k.box(X(u0), X(u1), y0, y1, z0, z1, look);
   const both = (fn) => { fn(1); fn(-1); };
   const mirrored = (s, u0, u1, ...rest) => box(Math.min(s * u0, s * u1), Math.max(s * u0, s * u1), ...rest);
+  // On the list of buildings with set-back windows (facades.js), doors and windows stand `set` meters behind the wall (typical, not measured).
+  const set = DEEP.includes('Foellinger Auditorium') ? RECESS : 0, thick = set + 0.1;
+  const archPath = (r, y0, spring, u = 0) => { const p = new THREE.Path(); p.moveTo(u - r, y0); p.lineTo(u - r, spring); p.absarc(u, spring, r, Math.PI, 0, true); p.lineTo(u + r, y0); p.closePath(); return p; };
+  /** A block whose north face (z0) has openings in it: a slab as thick as they are deep, and the rest of the block behind it. */
+  const pierced = (u0, u1, y0, y1, z0, z1, look, holes) => {
+    if (!set) return box(u0, u1, y0, y1, z0, z1, look);
+    const s = new THREE.Shape([[u0, y0], [u1, y0], [u1, y1], [u0, y1]].map(([u, y]) => new THREE.Vector2(u, y))); s.holes = holes;
+    k.add(new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 14 }).translate(cx, 0, z0), look); box(u0, u1, y0, y1, z0 + thick, z1, look);
+  };
+  const hole = (a, b, y0, y1) => new THREE.Path([[a, y0], [a, y1], [b, y1], [b, y0]].map(([u, y]) => new THREE.Vector2(u, y)));
 
   // Main block, end bays, portico floor.
-  box(-14.75, 14.75, 0, 16.3, inner, back, 'brick');
-  both((s) => mirrored(s, 8.95, 14.75, 0, 11.05, front, inner, 'brick'));
+  const DOORS = [-5.95, 0, 5.95], PANES = [[8.75, 10.75], [2.4, 4.85]];
+  pierced(-14.75, 14.75, 0, 16.3, inner, back, 'brick', DOORS.map((u) => archPath(1.54, F - 0.05, 5.0, u)));
+  both((s) => pierced(Math.min(s * 8.95, s * 14.75), Math.max(s * 8.95, s * 14.75), 0, 11.05, front, inner, 'brick', PANES.map(([y0, y1]) => hole(Math.min(s * 11.05, s * 12.95), Math.max(s * 11.05, s * 12.95), y0 - 0.12, y1 + 0.12))));
   box(-8.95, 8.95, 0, F, front, inner, 'stone');
   box(-14.9, 14.9, 0, F - 0.1, inner - 0.05, back + 0.12, 'stone');
   both((s) => mirrored(s, 8.95, 14.9, 0, F - 0.1, front - 0.12, inner, 'stone'));
@@ -80,10 +94,15 @@ function foellinger() {
     const s = new THREE.Shape(); s.moveTo(-r, y0); s.lineTo(-r, spring); s.absarc(0, spring, r, Math.PI, 0, true); s.lineTo(r, y0);
     k.add(new THREE.ShapeGeometry(s, 14).rotateY(Math.PI).translate(X(u), 0, z), look);
   };
-  for (const u of [-5.95, 0, 5.95]) {
-    arch(u, 1.72, F, 5.0, inner - 0.04, 'stone'); arch(u, 1.5, F, 5.0, inner - 0.08, 'wood'); arch(u, 1.34, 5.15, 5.15, inner - 0.12, 'glass');
-    for (const a of [-0.62, 0, 0.62]) box(u + a - 0.05, u + a + 0.05, 5.1, 5.1 + Math.sqrt(1.34 ** 2 - a * a), inner - 0.17, inner - 0.1, 'wood');
-    for (const a of [-0.97, 0, 0.97]) box(u + a - 0.34, u + a + 0.34, F + 0.35, 4.6, inner - 0.14, inner - 0.05, 'glass');
+  for (const u of DOORS) {
+    const z = set ? inner + set + 0.08 : inner; // what the door's parts are placed from
+    if (set) { // the stone arch lines the opening
+      const s = new THREE.Shape(archPath(1.72, F, 5.0).getPoints(14).reverse()); s.holes = [archPath(1.5, F + 0.001, 5.0)];
+      k.add(new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 14 }).translate(X(u), 0, inner - 0.04), 'stone'); box(u - 1.54, u + 1.54, F - 0.05, F + 0.004, inner - 0.04, inner + thick, 'stone');
+    } else arch(u, 1.72, F, 5.0, inner - 0.04, 'stone');
+    arch(u, set ? 1.53 : 1.5, F, 5.0, z - 0.08, 'wood'); arch(u, 1.34, 5.15, 5.15, z - 0.12, 'glass');
+    for (const a of [-0.62, 0, 0.62]) box(u + a - 0.05, u + a + 0.05, 5.1, 5.1 + Math.sqrt(1.34 ** 2 - a * a), z - 0.17, z - 0.1, 'wood');
+    for (const a of [-0.97, 0, 0.97]) box(u + a - 0.34, u + a + 0.34, F + 0.35, 4.6, z - 0.14, z - 0.05, 'glass');
     box(u - 0.28, u + 0.28, 6.45, 7.1, inner - 0.3, inner, 'stone');                      // keystone
     box(u - 1.5, u + 1.5, 7.95, 9.95, inner - 0.12, inner, 'stone'); box(u - 1.2, u + 1.2, 8.25, 9.65, inner - 0.17, inner, 'terracotta');
     k.add(new THREE.TorusGeometry(0.52, 0.08, 6, 20).translate(X(u), 8.95, inner - 0.18), 'stone');
@@ -91,11 +110,12 @@ function foellinger() {
   for (const [a, b] of [[-7.75, -4.35], [-1.7, 1.7], [4.35, 7.75]]) box(a, b, 7.08, 7.34, inner - 0.14, inner, 'stone');
   // End bays: one window above, one below, with stone sills and small panels.
   const pane = (s, y0, y1) => {
-    mirrored(s, 11.05, 12.95, y0 - 0.12, y1 + 0.12, front - 0.05, front + 0.1, 'wood'); mirrored(s, 11.2, 12.8, y0, y1, front - 0.08, front + 0.1, 'glass');
-    mirrored(s, 11.2, 12.8, (y0 + y1) / 2 - 0.05, (y0 + y1) / 2 + 0.05, front - 0.12, front, 'wood'); mirrored(s, 10.85, 13.15, y0 - 0.4, y0 - 0.14, front - 0.16, front, 'stone');
+    const z = set ? front + set + 0.08 : front;
+    mirrored(s, 11.05, 12.95, y0 - 0.12, y1 + 0.12, z - 0.05, z + 0.1, 'wood'); mirrored(s, 11.2, 12.8, y0, y1, z - 0.08, z + 0.1, 'glass');
+    mirrored(s, 11.2, 12.8, (y0 + y1) / 2 - 0.05, (y0 + y1) / 2 + 0.05, z - 0.12, z, 'wood'); mirrored(s, 10.85, 13.15, y0 - 0.4, y0 - 0.14, front - 0.16, front, 'stone');
   };
   both((s) => {
-    pane(s, 8.75, 10.75); pane(s, 2.4, 4.85);
+    for (const p of PANES) pane(s, ...p);
     mirrored(s, 10.4, 13.6, 7.55, 7.85, front - 0.12, front, 'stone'); mirrored(s, 11.1, 12.9, 6.35, 6.95, front - 0.08, front, 'terracotta'); mirrored(s, 11.7, 12.3, 5.15, 5.85, front - 0.14, front, 'stone');
     // Low wings beside the front: half-octagons with a stone cornice, a pale hipped roof and one stone panel each.
     const P = [[14.7, 136.9], [18.6, 136.9], [21.3, 139.7], [21.3, 145.2], [18.6, 148], [14.7, 148]].map(([u, z]) => new THREE.Vector2(X(s * u), z));

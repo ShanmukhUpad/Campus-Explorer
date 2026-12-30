@@ -53,7 +53,7 @@ const ctx = await esbuild.context({
   minify: true,
   format: 'iife',
   write: false,
-  loader: { '.json': 'json', '.gz': 'binary' }, // baked data (roofs, trees, ground map) is inlined as bytes
+  loader: { '.json': 'json', '.gz': 'binary', '.woff2': 'binary' }, // baked data (roofs, trees, ground map) is inlined as bytes
   define: {
     __CESIUM_TOKEN__: JSON.stringify(token),
     // three's DRACOLoader builds default file paths from import.meta.url, which a one-file bundle doesn't have.

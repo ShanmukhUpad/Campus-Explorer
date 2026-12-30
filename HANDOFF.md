@@ -12,7 +12,45 @@ materials, a walnut table). An optional Realistic view streams Google Photoreali
 - Repo: https://github.com/ShanmukhUpad/Campus-Explorer (local folder is still named `Campus-XR-Planning-Table`)
 - Linked from the CV resume and the portfolio site's Projects section (image: `Personal_Website/public/projects/campus-explorer.webp`)
 
-## Newest work (2026-12-30, live since commit 005c14d)
+## Newest work: walking, signs, window depth, stadium, buses (2026-12-30)
+
+The aim: move a building, then stand on the sidewalk in front of it. Prompted by the game "Late for Class", but nothing is taken from it.
+- **Speed**: the campus is drawn once per frame (it was twice), only when something changes (`wake()` in `main.js`; anything new that moves must call it), and
+  buildings are cut into 134 pieces that are skipped when out of view (`pieces.js`). GPU time, old and new build back to back at 907x1222:
+  opening 9.2 to 5.5 ms, Quad 7.8 to 4.5, stadium 7.8 to 6.1. At rest 0-1 frames are drawn in 4 s.
+  The sun map (Impact) only appears once a building has changed; that is meant so.
+  Undoing a move once or twice left 0.2-0.3% of pixels different, probably trees re-sorted by detail level (not proven).
+- **CS 418 pages, second reading.** Applied: culling in clusters, shared corners, near-to-far drawing for early z, one pass less by day, snow over a kept frame.
+  Already in place: shadow map only on change, instancing, detail levels, mipmaps, dither, multisampling only in the scene pass. Skipped: smaller vertex
+  formats (the plan code edits those arrays), occlusion culling (little is hidden from above, no compute shaders in WebGL2), deferred shading and depth
+  prepass (one light), building detail levels (already simple), BVH for picking (only on hover and click). The skipped ones were not measured.
+- **Walk mode** (`walk.js`): button, click a spot, eyes at 1.7 m, 4 m/s (Shift: 3x). Walls are whatever stands now, planned buildings included; tree trunks, signs and
+  shelter posts of the bus layer don't block. The first walk after a page load freezes for up to about 1 s on the way down (a shader prepared late).
+  Tested with made-up input only: never on a real phone, with a real hand or a real Wii Remote.
+- **Grass** (`grass.js`): blades within about 40 m of a camera below about 25 m, only where the aerial photo shows lawn. Costs about 0.8-2.2 ms a frame down there
+  (noisy, CPU and GPU together), nothing from table height. Right after a plan edit one frame takes 3.3-5.5 ms. Small flaws left: dark specks on the sloping
+  creek bank, a thin strip without blades along path edges seen from straight above. Blade height, density and leaf litter are estimates.
+  `trees.js` must keep `group.userData.list`, and `check_grass.mjs` fails if LAWN in `campus.js` changes.
+- **Paths and kerbs** (`paving.js`): map pieces are joined into long lines with mitred corners, with slab joints every 1.5 m (estimate) and 11 cm kerbs
+  (estimate) that drop where walks cross. Flat layers lie at: lawn 0.02 m, drives 0.055, walks 0.06-0.09, streets 0.10, paint 0.112, kerb top 0.21.
+- **Trees near you** (`trees.js`): real leaves within 52 m, drawn from shapes made at start. The shadow pass draws only trees the sun camera sees (9 M triangles before, under 1 M now).
+- **Tree places** (`tools/bake_lidar_trees.py`): the user saw wrong trees by the Union. Cause: felled trees whose place now lies in a neighbour's shadow
+  counted as "still there". Now shadow is no crown, building shadows (from the sun's position that day) make a photo abstain, and a second pass
+  adds crowns without a top of their own. About 600 trees went and 700 came; 9,836 in all. `GONE` lists 11 around the Union, checked by eye.
+  The check is still right on only 88-89% of cells, so single wrong or missing trees remain: compare with the 2023 photo and add them to `GONE`.
+- **Signs** (`signs.js`, `tools/bake_signs.py`): 181, copied from the user's photo of the Siebel sign. Size and places are estimates; 89 stand at the middle
+  of the street front because no entrance is known. State Farm Center and others missing from the University's list have none.
+- **Morrow Plots** (`morrow.js`): mapped hedge, crops as in 2025 (oats on plot 5 inferred from the rotation). The University announced that the old
+  hedge would go in autumn 2025; it is kept as last photographed.
+- **Windows:** 1,227 on 12 Main Quad buildings plus Foellinger's front are real openings (`carve()` in `facadekit.js`, switch: `DEEP` in `facades.js`). All other
+  photo-based windows get depth, reveals and rooms from the shader (`facade.js`), only within about 100 m. Depths are typical, not measured. No windows were added.
+- **Stadium** (`venues.js`): field, benches, decks, press box and the 2026 video board. The horseshoe is at the south. The real field lies 5.3 m below street
+  level; our ground is flat, so the lower rows are squeezed to 72% of their height.
+- **Bus routes** (`buses.js`, `plan/busgeo.js`, `tools/bake_buses.py`): 18 lines and 225 stops from OpenStreetMap, off at first. The transit agency's own file is not used:
+  its terms allow only some uses and can be withdrawn. No evening or Sunday routes, because OpenStreetMap has none.
+- **Bus shelters and open roofs** nobody measured stood as 9 m brick blocks (a default in the map data). Now open roofs of 2.7 and 4.5 m, marked as a usual height.
+
+## Planning tool, hands and the larger campus (2026-12-30, live since commit 005c14d)
 
 Read this first; older sections below describe the 1 km circle (1,072 buildings) that this replaced.
 - **Rectangle instead of a circle.** Edges are in `web-prototype/tools/area.py` (x -1650..700, z -1000..2630 m). 1,814 mapped buildings plus 316 Healey.
@@ -38,7 +76,7 @@ Read this first; older sections below describe the 1 km circle (1,072 buildings)
 - **Speed**: the frame draws about a third more triangles than the live version. Timings on that day were spoilt by other programs using the
   graphics chip; best cases were alike. Measure again on an idle machine.
 - LOOK entries with a flat paint ('silver', 'copper', 'metal') can't show windows: put 'panel' or 'smooth' behind glass. On bent walls use `box`, not `patch`.
-- All five `tools/check_*.mjs` must report 0 problems.
+- All `tools/check_*.mjs` must report 0 problems.
 
 ## Layout
 
@@ -78,7 +116,7 @@ Idea: a museum-quality miniature of campus on its planning table. It was prompte
 ("Late for Class", a skating game), but takes nothing from it: no characters, game UI, lettering, code or assets.
 - Roofs: 971 of 1,072 from the lidar scan, 101 flat (now built from planes, see Look below). The first, draped version was checked against the raw scan on 156 buildings: the typical height
   difference is 0.07 m, after removing each building's constant offset.
-- Trees: 4,939. The first version had 8,761, many of them fake: stray echoes (one "38 m tree" stood on the bare Main Quad),
+- Trees (numbers of the old 1 km circle; see the newest work above): 4,939. The first version had 8,761, many of them fake: stray echoes (one "38 m tree" stood on the bare Main Quad),
   wall edges classified as vegetation, and trees felled since 2019. Now every tree must show in the 2023 and 2025 photos.
   The classifier is right on 89-90% of cells it never trained on, so a few real trees are lost and a few wrong ones remain.
 - Windows: the user asked for no invented windows. Only `landmarks.js` buildings have them (Foellinger so far); add more

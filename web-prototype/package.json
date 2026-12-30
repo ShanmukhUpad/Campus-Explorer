@@ -13,6 +13,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@fontsource/source-sans-3": "^6.0.1",
     "esbuild": "^0.25.0"
   }
 }

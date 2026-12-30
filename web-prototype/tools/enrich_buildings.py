@@ -141,6 +141,8 @@ STOREY = {c: median(per_mid[c]) if len(per_mid[c]) >= 8 else median(allmid) for 
 TOPPER = {c: median(per_top[c]) if len(per_top[c]) >= 8 else median(alltop) for c in set(b['c'] for b in B)}
 NO_FLOORS = {'roof', 'carport', 'shelter', 'canopy', 'bridge', 'tower', 'stadium', 'grandstand', 'construction'}
 
+LOW = {'shelter': 2.7, 'roof': 4.5}  # bus shelters and open roofs nobody measured: a usual height (Overture fills in 9 m)
+
 # ---- pass 2: write ----------------------------------------------------------------------------------------------
 disagree = []
 for r in rows:
@@ -150,6 +152,7 @@ for r in rows:
     elif num(t.get('height')): h, hs = num(t['height']), 'osm'
     elif web and num(web.get('height_m')): h, hs = num(web['height_m']), 'web'
     elif r['f']: h, hs = round(r['f'] * TOPPER[r['cat']], 1), 'floors'
+    elif b['k'] in LOW: h, hs = LOW[b['k']], 'typ'
     else: h, hs = old, 'overture'
     if r['lid_ok'] and num(t.get('height')) and abs(num(t['height']) - l['top']) > 0.3 * l['top']:
         disagree.append((b['n'], f"OSM height {t['height']} vs lidar {l['top']}"))

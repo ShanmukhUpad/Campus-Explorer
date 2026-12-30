@@ -6,9 +6,14 @@ photos (August 2023 and September 2025). Writes data/trees_lidar.bin.gz.
   2. A treetop is the highest cell within a window that grows with the tree's height, at least 3.5 m up.
   3. Crown width = area of the canopy cells that belong to each treetop, as a radius in a believable range.
   4. Photo check. A classifier learns what tree crowns look like from above (colour, near-infrared, texture), using the
-     scan as the answer key. Each 170 m block is judged by a model that never saw that block. A tree stays only if both
-     photos show a crown at its place.
-  5. OpenStreetMap trees within 4 m lend their species. OSM trees without a treetop are kept only when the scan shows
+     scan as the answer key. Each 170 m block is judged by a model that never saw that block. Shadow is not a crown: spots
+     that are black in near-infrared teach the classifier "no crown". (Before, felled trees whose place now lies in the
+     shadow of a neighbour passed, four of them on the lawn in front of the Illini Union.) A tree stays only if both photos
+     show a crown at its place. A photo has no say where a building's shadow falls, worked out from the building heights
+     and the sun; if that is so in both, the scan is believed.
+     GONE lists trees the check still passes although both photos, looked at by eye, show lawn or shrubs there.
+  5. Crowns that the scan and the photos show but no tree covers get one: next to a taller tree they have no top of their own.
+  6. OpenStreetMap trees within 4 m lend their species. OSM trees without a treetop are kept only when the scan shows
      vegetation there, the photos show a crown, and they aren't under a crown we already have.
 
 What it can't do: trees planted after 2019 that nobody mapped are missing. The scan was flown before most leaves were
@@ -29,7 +34,7 @@ from shapely.ops import unary_union
 from sklearn.ensemble import HistGradientBoostingClassifier
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lidar_ept import blocks, load
-from area import EDGE, FH, FW, FX0, FZ0, PHOTO, bbox, inside as within, to_m
+from area import EDGE, FH, FW, FX0, FZ0, LAT, PHOTO, bbox, inside as within, to_m
 
 CAMPUS, OUT = sys.argv[1:3]
 SPECIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache', 'osm_trees.json')
@@ -54,6 +59,12 @@ def osm_trees():
     return np.array(out)
 
 
+# Around the Illini Union and the north end of the Main Quad, checked by eye in the photos of 2023 and 2025: two on the lawn and one by the
+# west wing (neighbours' crowns reach over their places), one on the west walk (cut between the two photos), seven beside the
+# Henry Administration Building (small shrubs today).
+GONE = [(17.5, -125.5), (16.5, -107.5), (-52.5, -163.5), (-36.5, -32.5),
+        (-57.5, -141.5), (-52.5, -135.5), (-49.5, -131.5), (-55.5, -130.5), (-55.5, -123.5), (-50.5, -99.5), (-50.5, -86.5)]
+
 M, n = int(FH), int(FW)  # rows (north to south) and columns of 1 m cells, starting at FX0, FZ0
 s, q, can, cnt = np.zeros(M * n // 4), np.zeros(M * n // 4), np.full(M * n, -1e9), np.zeros(M * n)
 for box in blocks(500, EDGE):
@@ -68,7 +79,8 @@ can = can.reshape(M, n) - g
 can[can < 0] = 0; can = np.where(can > 42, 0, can)  # above any local tree: cranes, birds
 gx, gz = np.meshgrid(np.arange(n) + .5 + FX0, np.arange(M) + .5 + FZ0)
 poly = lambda r: Polygon(list(zip(r[0][0::2], r[0][1::2]))).buffer(0)
-B = unary_union([poly(b['r']) for b in json.load(open(CAMPUS, encoding='utf8'))['buildings']]).buffer(1.2); shapely.prepare(B)
+houses = [(poly(b['r']), b['h']) for b in json.load(open(CAMPUS, encoding='utf8'))['buildings']]
+B = unary_union([p for p, _ in houses]).buffer(1.2); shapely.prepare(B)
 veg = can > 2; can[veg] = np.where(shapely.contains_xy(B, gx[veg], gz[veg]), 0, can[veg])
 can = np.minimum(can, ndimage.grey_opening(can, size=(2, 2)) + 1.5)  # a real crown is wider than one cell
 cnt = ndimage.uniform_filter(cnt.reshape(M, n), 3) * 9
@@ -88,18 +100,37 @@ rad = np.clip(rad, 0.17 * H + 0.6, 0.42 * H + 1.2)
 
 # ---- Photo check ----
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache')
+SUN = {2023: (223, 2.5), 2025: (257, 1.0)}  # day of the year, hours after solar noon (the hour whose shadows fit the photo best)
+DARK = {2023: 50, 2025: 160}                # near-infrared below this is shadow: crowns, even their far side, are brighter
+def building_shade(year):
+    """1 m cells on the ground that lie in the shadow of a building when the photo was taken."""
+    day, hour = SUN[year]; dec, w, lat = np.radians(23.44) * np.sin(2 * np.pi * (284 + day) / 365), np.radians(15 * hour), np.radians(LAT)
+    east, up = -np.cos(dec) * np.sin(w), np.sin(lat) * np.sin(dec) + np.cos(lat) * np.cos(dec) * np.cos(w)
+    south = np.sin(lat) * np.cos(dec) * np.cos(w) - np.cos(lat) * np.sin(dec); flat = np.hypot(east, south); high = np.zeros((M, n), np.float32)
+    for p, h in houses:
+        if p.is_empty: continue
+        x0, z0, x1, z1 = p.bounds; at = (slice(max(int(z0 - FZ0), 0), int(z1 - FZ0) + 2), slice(max(int(x0 - FX0), 0), int(x1 - FX0) + 2))
+        high[at] = np.maximum(high[at], np.where(shapely.contains_xy(p, gx[at], gz[at]), h, 0))
+    shade = np.zeros((M, n), bool)
+    for far in np.arange(1.0, high.max() * flat / up, 1.0):
+        i, j = int(round(-south / flat * far)), int(round(-east / flat * far))
+        shade |= ndimage.shift(high, (i, j), order=0) > far * up / flat
+    return ndimage.binary_dilation(shade, iterations=2)
+
 def crowns_in(year, dx, dz):
-    """Probability per 1 m cell that the photo shows a tree crown. dx, dz: how far the photo sits off the map (m)."""
+    """Probability per 1 m cell that the photo shows a tree crown; -1 where it can't tell. dx, dz: how far the photo sits off the map (m)."""
     img = np.load(os.path.join(CACHE, 'photo', f'{year}.npy')).astype(np.float32); k = 1 / PHOTO[year]
     fine = [ndimage.gaussian_filter(img[..., b], 0.35 * k) for b in range(4)]
+    rough = lambda q: np.sqrt(np.maximum(ndimage.uniform_filter(q * q, int(2 * k)) - ndimage.uniform_filter(q, int(2 * k)) ** 2, 0))  # a crown is rough, lawn and shadow are smooth
+    mottle = [rough(img[..., 3]), rough(img[..., :3].sum(-1))]
     del img; lum = sum(fine[:3]); at = np.meshgrid((np.arange(M) + .5 + dz) * k - .5, (np.arange(n) + .5 + dx) * k - .5, indexing='ij')
     grab = lambda q: ndimage.map_coordinates(q, at, order=1, mode='nearest')
     f = [grab(q) for q in fine] + [grab(np.abs(lum - ndimage.uniform_filter(lum, int(2 * k)))), grab(ndimage.generic_gradient_magnitude(lum, ndimage.sobel))]
-    red, green, blue, nir = f[:4]; tot = red + green + blue + 1
-    f += [(nir - red) / (nir + red + 1), green / tot, blue / tot]
-    f += [ndimage.gaussian_filter(q, s) for s in (1.5, 4) for q in (f[0], f[1], f[3], f[4], f[5], f[6], f[7])]
+    red, green, blue, nir = f[:4]; tot = red + green + blue + 1; dark = nir < DARK[year]; hid = dark & building_shade(year)
+    f += [(nir - red) / (nir + red + 1), green / tot, blue / tot, *map(grab, mottle)]; f += [f[-2] / (nir + 20), f[-1] / (tot + 60)]
+    f += [ndimage.gaussian_filter(q, 1.5) for q in (f[0], f[1], f[3], f[4], f[5], f[6], f[7])]  # nothing wider: it would smear crowns over the lawn beside them
     X = np.stack(f, -1).reshape(-1, len(f)).astype(np.float32)
-    truth = (sm > 4).ravel(); clear = ((sm > 4) | (ndimage.maximum_filter(can, 5) < 2)).ravel()  # skip the fuzzy crown edges
+    truth = ((sm > 4) & ~dark).ravel(); clear = (((sm > 4) | (ndimage.maximum_filter(can, 5) < 2)) & ~hid).ravel()  # skip the fuzzy crown edges
     fold = ((np.floor(gx / 170) + np.floor(gz / 170)) % 2).astype(int).ravel(); inside = within(gx, gz).ravel()
     P, rng = np.zeros(M * n, np.float32), np.random.default_rng(1)
     for q in (0, 1):
@@ -107,16 +138,18 @@ def crowns_in(year, dx, dz):
         t = np.concatenate([rng.choice(t[truth[t] == v], 60000) for v in (True, False)])
         P[fold == q] = HistGradientBoostingClassifier(max_iter=120, random_state=1).fit(X[t], truth[t]).predict_proba(X[fold == q])[:, 1]
     ok = clear & inside
-    print(f'{year}: right on {100 * ((P > .5) == truth)[ok].mean():.0f}% of cells it never trained on; crowns {100 * (P > .5)[ok & truth].mean():.0f}%, no crown {100 * (P < .5)[ok & ~truth].mean():.0f}%')
-    return P.reshape(M, n)
+    print(f'{year}: right on {100 * ((P > .5) == truth)[ok].mean():.0f}% of cells it never trained on; crowns {100 * (P > .5)[ok & truth].mean():.0f}%, no crown {100 * (P < .5)[ok & ~truth].mean():.0f}%; '
+          f'{100 * hid.ravel()[inside].mean():.0f}% in the shadow of a building')
+    return np.where(hid.ravel(), -1, P).reshape(M, n)
 
 def score(P, T, rad):
-    """Mean crown probability inside each tree's crown, best of small shifts (tall things lean in aerial photos)."""
-    best = np.zeros(len(T)); a = np.arange(16) * 2.4; q = np.sqrt((np.arange(16) + .5) / 16) * 0.75
+    """Mean crown probability inside each tree's crown, best of small shifts (tall things lean in aerial photos); -1 = can't tell."""
+    best = np.full(len(T), -1.0); a = np.arange(16) * 2.4; q = np.sqrt((np.arange(16) + .5) / 16) * 0.75
     for sx in (-2, 0, 2):
         for sz in (-2, 0, 2):
             px = T[:, :1] + sx + np.outer(rad, q * np.cos(a)); pz = T[:, 1:] + sz + np.outer(rad, q * np.sin(a))
-            best = np.maximum(best, P[(pz - FZ0).astype(int).clip(0, M - 1), (px - FX0).astype(int).clip(0, n - 1)].mean(1) - 0.02 * (abs(sx) + abs(sz)))
+            p = P[(pz - FZ0).astype(int).clip(0, M - 1), (px - FX0).astype(int).clip(0, n - 1)]; seen = p >= 0; k = seen.sum(1)
+            best = np.where(k > 7, np.maximum(best, (p * seen).sum(1) / np.maximum(k, 1) - 0.02 * (abs(sx) + abs(sz))), best)
     return best
 
 seen = [crowns_in(2023, 0, 0.6), crowns_in(2025, -2.4, 0.6)]
@@ -125,12 +158,27 @@ near = cKDTree(T); under = np.zeros(len(T), bool)
 for a, (p, r) in enumerate(zip(T, rad)):
     for b in near.query_ball_point(p, 0.75 * r):
         if H[b] < H[a] - 0.5: under[b] = True
-s23, s25 = (score(P, T, rad) for P in seen); still = (s23 > 0.5) & (s25 > 0.5) | (s23 > 0.85) & (s25 > 0.42)
+s23, s25 = (score(P, T, rad) for P in seen); still = ((s23 > 0.5) | (s23 < 0)) & ((s25 > 0.5) | (s25 < 0))
 O = osm_trees(); d, w = cKDTree(O[:, :2]).query(T); known = d < 3
 print(f'{len(T)} treetops: {under.sum()} are part of a taller crown, {(~still & ~under).sum()} not in the photos (2023: {(s23 <= .5).sum()}, 2025: {(s25 <= .5).sum()}). '
       f'Check: {100 * still[known].mean():.0f}% of the treetops OSM also maps pass')
 if os.environ.get('DEBUG'): np.savez(os.environ['DEBUG'], T=T, H=H, rad=rad, under=under, s23=s23, s25=s25, P23=seen[0], P25=seen[1])
+d, w = cKDTree(T).query(GONE); assert (d < 1.5).all(), f'GONE names trees the scan does not have: {d}'; still[w] = False; gone = T[w], rad[w]
 T, H, rad = (q[still & ~under] for q in (T, H, rad))
+
+# ---- Crowns without a top of their own ----
+left = can > 3.5; told = np.zeros((M, n), bool)
+for P in seen: left &= (P > 0.6) | (P < 0); told |= P >= 0
+left &= told & within(gx, gz, 3)
+for (x, z), q in zip(np.vstack([T, gone[0]]), 1.1 * np.r_[rad, gone[1]] + 0.5):
+    at = (slice(max(int(z - q - FZ0), 0), int(z + q - FZ0) + 2), slice(max(int(x - q - FX0), 0), int(x + q - FX0) + 2))
+    left[at] &= np.hypot(gx[at] - x, gz[at] - z) >= q
+room = ndimage.distance_transform_edt(ndimage.binary_opening(left, np.ones((3, 3)))); more = []
+for i, j in sorted(np.argwhere((room >= 3) & (room == ndimage.maximum_filter(room, 5))), key=lambda c: -room[tuple(c)]):
+    q = room[i, j]
+    if all(np.hypot(gx[i, j] - a[0], gz[i, j] - a[1]) > 0.9 * (q + a[3]) for a in more): more.append((gx[i, j], gz[i, j], can[max(i - 2, 0):i + 3, max(j - 2, 0):j + 3].max(), q))
+more = np.array(more); print(f'{len(more)} crowns had no top of their own')
+T = np.vstack([T, more[:, :2]]); H = np.r_[H, more[:, 2]]; rad = np.r_[rad, np.clip(1.3 * more[:, 3], 0.17 * more[:, 2] + 0.6, 0.42 * more[:, 2] + 1.2)]
 grp = np.zeros(len(T), int)
 d, near = cKDTree(T).query(O[:, :2]); hit = d < 4
 for a in np.nonzero(hit)[0][np.argsort(-d[hit])]:
@@ -138,7 +186,7 @@ for a in np.nonzero(hit)[0][np.argsort(-d[hit])]:
 extra = O[~hit]; ij = ((extra[:, 1] - FZ0).astype(int).clip(0, M - 1), (extra[:, 0] - FX0).astype(int).clip(0, n - 1))
 eh = ndimage.maximum_filter(can, 5)[ij]; keep = (eh > 2) & within(extra[:, 0], extra[:, 1], 3) & ~shapely.contains_xy(B, extra[:, 0], extra[:, 1])
 d, w = cKDTree(T).query(extra[:, :2]); keep &= d > 0.9 * rad[w]
-for P in seen: keep &= score(P, extra[:, :2], np.full(len(extra), 1.5)) > 0.5
+for P in seen: q = score(P, extra[:, :2], np.full(len(extra), 1.5)); keep &= (q > 0.5) | (q < 0)
 eh = eh.clip(2.5, 9)[keep]; extra = extra[keep]
 T = np.vstack([T, extra[:, :2]]); H = np.r_[H, eh]; rad = np.r_[rad, 0.25 * eh + 0.5]; grp = np.r_[grp, extra[:, 2].astype(int)]
 o = np.lexsort((T[:, 0], np.floor(T[:, 1] / 250), np.floor(T[:, 0] / 250)))

@@ -114,16 +114,16 @@ export function shapes(net, only = null) {
       const [d0, d1] = range(q.s), c = along(q.s.p, q.end === 'a' ? d0 : d1), k = q.end === 'a' ? 1 : -1; // direction away from the junction
       return { ...q, x: c[0], z: c[1], ux: c[2] * k, uz: c[3] * k };
     });
-    nodes.set(id, { node, ends, ring: outline(node, ends, 0), kerb: outline(node, ends, KERB) });
+    const corners = []; nodes.set(id, { node, ends, ring: outline(node, ends, 0, corners), kerb: outline(node, ends, KERB), corners });
   }
   return { streets, nodes };
 }
 
-/** The junction's edge, clockwise on the map: across every cut end, and around every corner. */
-function outline(node, ends, grow) {
-  const out = [], n = ends.length, side = (e, k) => [e.x - e.uz * (e.h + grow) * k, e.z + e.ux * (e.h + grow) * k];
+/** The junction's edge, clockwise on the map: across every cut end, and around every corner. `corners` gets the corners alone, as points with the direction away from the street. */
+function outline(node, ends, grow, corners) {
+  const out = [], from = [], n = ends.length, side = (e, k) => [e.x - e.uz * (e.h + grow) * k, e.z + e.ux * (e.h + grow) * k];
   ends.forEach((p, i) => {
-    const q = ends[(i + 1) % n], A = side(p, 1), B = side(q, -1); out.push(...side(p, -1), ...A);
+    const q = ends[(i + 1) % n], A = side(p, 1), B = side(q, -1); out.push(...side(p, -1), ...A); from.push(out.length - 2);
     // Lines from both corners toward the junction: where they meet is the sharp corner that gets rounded.
     const k = p.ux * q.uz - p.uz * q.ux; if (Math.abs(k) < 0.05) return;
     const s = ((B[0] - A[0]) * q.uz - (B[1] - A[1]) * q.ux) / -k, t = ((B[0] - A[0]) * p.uz - (B[1] - A[1]) * p.ux) / -k;
@@ -133,7 +133,16 @@ function outline(node, ends, grow) {
     if (turn > Math.PI) turn -= 2 * Math.PI; if (turn < -Math.PI) turn += 2 * Math.PI;
     const steps = Math.max(2, Math.ceil(Math.abs(turn) / 0.26)); for (let j = 0; j <= steps; j++) out.push(cx + Math.cos(a0 + (turn * j) / steps) * r, cz + Math.sin(a0 + (turn * j) / steps) * r);
   });
-  const ring = clean(out); return simple(ring) ? ring : hull(out);
+  const ring = clean(out); if (!simple(ring)) return hull(out);
+  if (corners) ends.forEach((p, i) => {
+    const q = ends[(i + 1) % n], r = clean([...out.slice(from[i], i + 1 < n ? from[i + 1] - 2 : out.length), ...side(q, -1)]), m = r.length / 2; if (m < 2) return;
+    const dir = (j) => { const x = r[j * 2 + 2] - r[j * 2], z = r[j * 2 + 3] - r[j * 2 + 1], l = Math.hypot(x, z) || 1; return [z / l, -x / l]; };
+    corners.push(Array.from({ length: m }, (_, j) => { // away from the street; at the ends square to the street it joins
+      if (!j || j === m - 1) return [r[j * 2], r[j * 2 + 1], ...(j ? [q.uz, -q.ux] : [-p.uz, p.ux])];
+      const a = dir(j - 1), b = dir(j), k = 2 / Math.max(1.2, (a[0] + b[0]) ** 2 + (a[1] + b[1]) ** 2); return [r[j * 2], r[j * 2 + 1], (a[0] + b[0]) * k, (a[1] + b[1]) * k];
+    }));
+  });
+  return ring;
 }
 function clean(r) { const out = []; for (let i = 0; i < r.length; i += 2) if (!out.length || Math.hypot(r[i] - out.at(-2), r[i + 1] - out.at(-1)) > 0.02) out.push(r[i], r[i + 1]); while (out.length > 6 && Math.hypot(out[0] - out.at(-2), out[1] - out.at(-1)) < 0.02) out.length -= 2; return out; }
 /** True when the edge never crosses itself. */
