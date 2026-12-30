@@ -242,7 +242,7 @@ function lookText(d) {
   const wall = d.wallSource === 'typ' ? `walls shown as ${WALL_NAME[d.wall]}, typical for this type, not checked`
     : `walls: ${WALL_NAME[d.wall]} (${{ osm: 'OpenStreetMap', photo: 'from a photo' }[d.wallSource] ?? 'published source'})`;
   const p = PHOTOS[d.facade], front = p ? ` · windows and doors drawn by eye from a photo (${p.by || 'Wikimedia Commons'}, ${p.lic}); ${d.same ? `${d.same} side assumed to match the opposite one` : 'sides not in the photo are plain'}${d.deep ? '; window depth typical, not measured' : ''}` : '';
-  return `${roof} · ${d.roofColor === 'photo' ? 'roof colour from aerial photo · ' : ''}${wall}${front}`;
+  return `${roof} · ${d.roofColor === 'photo' ? 'roof colour from aerial photo · ' : d.roofColor === 'seen' ? 'roof colour from a photo · ' : ''}${wall}${front}`;
 }
 function floorsText(d) {
   if (!d.floors) return 'Floors: unknown';

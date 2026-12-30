@@ -12,7 +12,7 @@
 //   extra:    (at, kit) => ...   parts away from the outer wall; at(x, z, direction, width, top) gives a face to draw on
 //   roof:     [flat, sloped] roof paint seen in the photo, where the aerial picture misleads (numbers of ROOF_PAINT)
 //   height:   wall height, for the buildings the scan could not measure as a whole
-//   lift:     (x, y, z) => new roof height, where the scan counted from higher ground than the street the front stands on
+//   lift:     (x, y, z) => new roof height (chimney tops too), where the scan counted from other ground than the front stands on, or the baked roof is off
 //   same:     a side no photo shows that is drawn like the one opposite (said on the info card)
 // }
 // On a face: u runs left to right as you look at it (0 = middle), y is up, d is how far it sticks out. See facadekit.js.
@@ -38,26 +38,43 @@ export const FACADES = {
   ...HOUSES, // fraternities and sororities, small campus buildings, more apartments and shops
   ...MORE, // engineering campus, Davenport, Krannert Center, residence halls, churches
   // ---------- Main Quad ----------
-  'Illini Union': { wall: 'brick', cornice: [0.75, 0.5, 'white'], belts: [[5.0, 0.35]], chimneys: 'brick', faces: {
+  // Roof: the red-brown clay tile laid from 2024 to 2026, sampled from the University's own photos of the works. Before that it was a darker brown (paint 5).
+  // The baked roof took the row of dormers for the roof edge, 3 m too high. `lift` puts the south edge where the scan has it (14.15 m) and counts the south
+  // block from the terrace it stands on, 0.83 m above the ground at the back. (The north block still has edges like that.)
+  'Illini Union': { wall: 'brick', roof: [0, 8], lift: (x, y, z) => {
+    if (z < -206 || y < 10) return y;
+    const wall = -175.6 - (0.8 * (x + 26.1)) / 51.5; // the line of the south wall
+    return (x > -24 && z > wall - 2 ? 14.15 + 1.21 * Math.max(0, wall - z) : y) - 0.83;
+  }, cornice: [0.75, 0.5, 'white'], belts: [[5.0, 0.35]], chimneys: 'brick', faces: {
     'N#5': (f) => { // the portico: pairs of columns carrying a balcony
       f.open().box(-7.4, 7.4, 0, 0.35, -5.4, 0.2, 'smooth').columns([-6.7, -5.6, -2.7, -1.6, 1.6, 2.7, 5.6, 6.7], 0.35, 5.2, 0.36, -0.45);
       f.box(-7.4, 7.4, 5.2, 6.2, -5.2, 0.05, 'white').box(-7.7, 7.7, 6.0, 6.3, -5.2, 0.35, 'white').rail(-7.2, 7.2, 6.3, -0.15);
     },
     'E<6 W<6': (f) => { if (f.eave() < 6.6 && f.z0 < -262) f.open(); },
-    'S#0': (f) => {
-      f.row(0.6, 3.3, 2.3, 4.0, '4x5 white lintel', { n: 13 }).row(6.1, 2.4, 1.25, 4.0, '3x4 white key', { n: 13 }).row(10.1, 1.8, 1.25, 4.0, '3x4 white key', { n: 13 });
-      f.rail(-10, 10, 5.35, 0.7).box(-10, 10, 5.0, 5.35, 0, 0.85, 'white').dormers(span(11, 4), 0.9, 1.1, 1.5, '3x4 white round');
+    'S#0': (f) => { // facing the Quad, measured in a photo from the Quad: windows in groups of 3, 6 and 3; below, arched doors at the sides and three wide bays
+      const at = [-21.2, -17.6, -14.05, -8.97, -5.38, -1.8, 1.8, 5.38, 8.97, 14.05, 17.6, 21.2];
+      for (const u of at) {
+        f.win(u, 5.7, 1.2, 2.55, '4x6 white surround').box(u - 0.13, u + 0.13, 8.5, 8.9, 0, 0.05, 'smooth').win(u, 10.05, 1.2, 1.65, '4x4 white surround').box(u - 0.13, u + 0.13, 11.95, 12.6, 0, 0.05, 'smooth');
+        if (Math.abs(u) > 12) f.win(u, 0.1, 1.66, 3.42, '4x5 white round surround').box(u - 0.14, u + 0.14, 3.78, 4.4, 0, 0.06, 'smooth');
+      }
+      for (const u of [-7.2, 0, 7.2]) { // each bay: white posts and beam round three glazed parts, 4, 7 and 4 panes wide
+        f.box(u - 3.1, u + 3.1, 0, 4.0, 0, 0.12, 'white').box(u - 3.2, u + 3.2, 3.86, 4.02, 0, 0.24, 'white');
+        for (const [a, b, c, w, words] of [[-3.1, -1.3, -2.1, 1.15, '4x6 white bare'], [-1.3, 1.3, 0, 2.16, '7x6 white bare'], [1.3, 3.1, 2.1, 1.15, '4x6 white bare']]) f.strip(u + a, u + b, u + c, b - a, 0.45, w, 3.05, words, 0.14, 2, 'white');
+      }
+      f.rail(-10.5, 10.5, 5.25, 0.7).box(-10.6, 10.6, 4.95, 5.25, 0, 0.85, 'white'); // the balcony and its brackets
+      for (const u of [-10, -8.05, -6.4, -4.44, -2.8, -0.83, 0.83, 2.8, 4.44, 6.4, 8.05, 10]) f.box(u - 0.14, u + 0.14, 4.7, 4.95, 0, 0.6, 'white');
+      f.dormers(at, 0.45, 1.1, 1.7, '4x5 white round', { roof: 'claytile', pediment: 'white', back: 0.3 });
     },
-    'S>15': (f) => { f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key', { n: 5 }).row(6.1, 2.4, 1.25, 3.5, '3x4 white key', { n: 5 }).row(10.3, 1.8, 1.25, 3.5, '3x4 white key', { n: 3 }).win(-7, 10.4, 1.3, 1.3, '3x3 white round surround').win(7, 10.4, 1.3, 1.3, '3x3 white round surround').dormers(span(3, 4.2), 0.7, 1.1, 1.5, '3x4 white round'); },
-    'N>15': (f) => f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key').row(6.1, 2.4, 1.25, 3.5, '3x4 white key').row(10.3, 1.8, 1.25, 3.5, '3x4 white key').dormers(span(4, 4), 0.8, 1.1, 1.5, '3x4 white round'),
+    'S>15': (f) => { f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key', { n: 5 }).row(6.1, 2.4, 1.25, 3.5, '3x4 white key', { n: 5 }).row(10.3, 1.8, 1.25, 3.5, '3x4 white key', { n: 3 }).win(-7, 10.4, 1.3, 1.3, '3x3 white round surround').win(7, 10.4, 1.3, 1.3, '3x3 white round surround').dormers(span(3, 4.2), 0.7, 1.1, 1.5, '3x4 white round', { roof: 'claytile' }); },
+    'N>15': (f) => f.row(1.3, 2.7, 1.25, 3.5, '3x5 white key').row(6.1, 2.4, 1.25, 3.5, '3x4 white key').row(10.3, 1.8, 1.25, 3.5, '3x4 white key').dormers(span(4, 4), 0.8, 1.1, 1.5, '3x4 white round', { roof: 'claytile' }),
   }, extra: (at, k) => {
     const c = at(-2, -266.9, 'N', 14.8, 14.2);
     c.fill(0, 14.2, 0.1).belt(13.4, 0.8, 0.5, 'white'); for (const u of [-4.6, 0, 4.6]) c.win(u, 0.35, 2.1, 3.6, '4x4 white round surround door', 0.15).win(u, 6.4, 1.25, 2.4, '3x4 white key', 0.15).win(u, 10.4, 1.25, 1.8, '3x4 white key', 0.15);
     c.gable(-7.4, 7.4, 14.2, 4.3, -2, 0.12, 'white').put(ring(0.95, 0.14).translate(0, 15.9, 0.3), 'smooth');
     // Two clock cupolas, at the spots and heights the scan shows: over the south block (closed) and the north block (open).
-    for (const [x, z, y, open] of [[-0.4, -186.2, 24, false], [-1.6, -254.4, 21, true]]) {
+    for (const [x, z, y, open] of [[-0.4, -186.2, 23.2, false], [-1.6, -254.4, 21, true]]) {
       const q = (w, y0, y1, look) => k.add(box(w, y1 - y0, w).translate(x, y + (y0 + y1) / 2, z), look), t = (r0, r1, y0, y1, look) => k.add(tube(r0, r1, y1 - y0, 8).translate(x, y + (y0 + y1) / 2, z), look);
-      q(3.6, 0, 3.4, 'white'); q(4.1, 3.4, 3.8, 'white'); t(1.55, 1.45, 3.8, 8, open ? 'dark' : 'white'); t(1.8, 1.8, 8, 8.5, 'white'); t(1.7, 0.4, 8.5, 10.2, 'dark'); t(0.1, 0.03, 10.2, 12, 'iron');
+      q(3.6, 0, 3.4, 'white'); q(4.1, 3.4, 3.8, 'white'); t(1.55, 1.45, 3.8, 8, open ? 'dark' : 'white'); t(1.8, 1.8, 8, 8.5, 'white'); t(1.7, 0.4, 8.5, 10.2, 'claytile'); t(0.1, 0.03, 10.2, 12, 'iron');
       if (open) for (let i = 0; i < 8; i++) { const a = ((i + 0.5) / 8) * 2 * Math.PI; k.add(tube(0.24, 0.24, 4.2, 8).translate(x + 1.55 * Math.sin(a), y + 5.9, z + 1.55 * Math.cos(a)), 'white'); }
       for (const [d, a, b] of [['N', 0, -1], ['E', 1, 0], ['S', 0, 1], ['W', -1, 0]]) { at(x + a * 1.8, z + b * 1.8, d, 3.6, y + 4).put(disc(0.8).translate(0, y + 2.1, 0.06), 'clock'); if (!open) at(x + a * 1.4, z + b * 1.4, d, 2, y + 9).win(0, y + 4.4, 0.95, 3.1, '2x4 white round', 0.06, 'white'); }
     }

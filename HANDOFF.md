@@ -44,6 +44,11 @@ The aim: move a building, then stand on the sidewalk in front of it. Prompted by
   hedge would go in autumn 2025; it is kept as last photographed.
 - **Windows:** 1,227 on 12 Main Quad buildings plus Foellinger's front are real openings (`carve()` in `facadekit.js`, switch: `DEEP` in `facades.js`). All other
   photo-based windows get depth, reveals and rooms from the shader (`facade.js`), only within about 100 m. Depths are typical, not measured. No windows were added.
+- **Illini Union, Quad front:** redrawn from the user's autumn photo (12 windows a floor, arched doors, three glazed bays) and confirmed by a Daily Illini photo of April 2026. The baked roof had
+  taken the dormers for the roof edge, 3 m too high; `lift` in `facades.js` corrects the south block. The north block still has that error, and other
+  buildings with dormers at the edge may too. The roof was replaced in 2024-2026, so the model shows
+  the new red-brown clay tile (paint 8), sampled from the University's photos of the works. The grey of the September 2025 aerial photo is underlayment.
+  No photo of the finished roof turned up yet; the old brown is paint 5.
 - **Stadium** (`venues.js`): field, benches, decks, press box and the 2026 video board. The horseshoe is at the south. The real field lies 5.3 m below street
   level; our ground is flat, so the lower rows are squeezed to 72% of their height.
 - **Bus routes** (`buses.js`, `plan/busgeo.js`, `tools/bake_buses.py`): 18 lines and 225 stops from OpenStreetMap, off at first. The transit agency's own file is not used:

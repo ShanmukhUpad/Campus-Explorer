@@ -102,7 +102,7 @@ function buildingPart(b, roof) {
   const base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
   if (!spec) return base;
   if (spec.wall) { b.wm = spec.wall; b.ws = 'photo'; }
-  if (spec.roof) b.rc = spec.roof;
+  if (spec.roof) { b.rc = spec.roof; b.rs = 'seen'; }
   if (spec.trimRoof) trimRoof(base, spec.trimRoof);
   const d = dress(spec, base, MAT[b.wm] ?? MAT.stucco, CHIMNEYS[b.n]), n = base.top.length, more = d.top.length;
   const g = new THREE.BufferGeometry(), old = base.geometry.attributes;
@@ -127,8 +127,8 @@ export function setSnow(group, amount) { group.userData.merged.material.userData
 export function setWindows(group, on) { group.userData.merged.material.userData.facade.uWindows.value = on ? 1 : 0; }
 
 // ---- Model paints ----
-// Roofs: eight paints, matched to the aerial photo per building by tools/bake_colors.py (rc = [flat, sloped] index).
-const ROOF_PAINT = [0x4d5159, 0x7d7e80, 0xc6c2b8, 0xa39782, 0xa85a3c, 0x67503f, 0x6f8f7e, 0x62778c]; // charcoal, grey, white, gravel, terracotta, brown, copper green, steel blue
+// Roofs: eight paints, matched to the aerial photo per building by tools/bake_colors.py (rc = [flat, sloped] index), and more that only facades.js picks.
+const ROOF_PAINT = [0x4d5159, 0x7d7e80, 0xc6c2b8, 0xa39782, 0xa85a3c, 0x67503f, 0x6f8f7e, 0x62778c, 0x985241]; // charcoal, grey, white, gravel, terracotta, brown, copper green, steel blue; the Union's new clay tile
 // Walls by material (wm). Several tones where a material varies; which one a building gets is only for variety.
 const WALL_PAINT = {
   brick: [0xa0604e, 0x965747, 0xab6d58, 0x8f574b], buff: [0xcfae82, 0xc4a27a, 0xd8bd95], orange: [0xb87552], terra: [0xa3664c], russet: [0x8c4432],

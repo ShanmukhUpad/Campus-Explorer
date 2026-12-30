@@ -77,7 +77,7 @@ function sheet(poly, holes, round = poly) {
 export const LOOK = Object.fromEntries(Object.entries({
   turf: [MAT.stucco, 0x4d7f48], illini: [MAT.stucco, 0xd8642c], fargreen: [MAT.stucco, 0x74917f], pargreen: [MAT.stucco, 0x4d6a5a], olive: [MAT.wood, 0x667d47], umber: [MAT.brick, 0x5c4238], batten: [MAT.stucco, 0xe4e3dc], darkroof: [MAT.sloped, 0x3f3e40],
   brick: [MAT.brick, 0x8d5143], terra: [MAT.brick, 0xa3664c], russet: [MAT.brick, 0x8c4432], clay: [MAT.stucco, 0x7e3b2b], emerald: [MAT.stucco, 0x3f9a68], mint: [MAT.stucco, 0x9fd0b0], tan: [MAT.stucco, 0xb59a78], bluep: [MAT.stucco, 0x7ba0a8], stone: [MAT.limestone, 0xc9c1ad], smooth: [MAT.stucco, 0xcfc8b6], white: [MAT.stucco, 0xe4e1d8], sandstone: [MAT.sandstone, 0x9c8a74],
-  orange: [MAT.orange, 0xb87552], copper: [MAT.flat, 0x74a08d], slate: [MAT.sloped, 0x5d6b70], tile: [MAT.sloped, 0xa85a3c], shingle: [MAT.sloped, 0x67503f], greenslate: [MAT.sloped, 0x6f8f7e], tar: [MAT.flat, 0x5a5b5e], metal: [MAT.flat, 0x9aa1a5],
+  orange: [MAT.orange, 0xb87552], copper: [MAT.flat, 0x74a08d], slate: [MAT.sloped, 0x5d6b70], tile: [MAT.sloped, 0xa85a3c], claytile: [MAT.sloped, 0x985241], shingle: [MAT.sloped, 0x67503f], greenslate: [MAT.sloped, 0x6f8f7e], tar: [MAT.flat, 0x5a5b5e], metal: [MAT.flat, 0x9aa1a5],
   silver: [MAT.flat, 0xc9cdd0], timber: [MAT.stucco, 0x4a3a30], maroon: [MAT.stucco, 0x6b2a30], yellow: [MAT.limestone, 0xcdb98a], wood: [MAT.stucco, 0x8a5a38], dark: [MAT.stucco, 0x3a3532], iron: [MAT.stucco, 0x33383b], concrete: [MAT.concrete, 0xb0aca3],
   // apartment towers: metal and cement panels, siding, balcony glass
   whitep: [MAT.concrete, 0xdde0e0], silverp: [MAT.concrete, 0xc3c8cb], greyl: [MAT.stucco, 0xb9bec1], greyp: [MAT.concrete, 0x8d9295], midgrey: [MAT.stucco, 0x6d7275], dkgrey: [MAT.stucco, 0x504f50], navy: [MAT.concrete, 0x3a4155], sky: [MAT.stucco, 0x6ea9c6], rustp: [MAT.concrete, 0xbd6343],
@@ -304,14 +304,16 @@ class Face {
     return this;
   }
   steps(u0, u1, h, d, n = Math.max(2, Math.round(h / 0.17)), look = 'smooth') { for (let i = 0; i < n; i++) this.box(u0, u1, 0, h * (1 - i / n), d + 0.36 * i, d + 0.36 * (i + 1), look); return this; }
-  /** Dormer windows on the roof. at: positions, rise: sill above the roof edge there, back: how far behind the wall. */
-  dormers(at, rise, w, h, words, { look = 'white', roof = 'slate', back = 0.9, deep = 3, shape = 'gable' } = {}) {
+  /** Dormer windows on the roof. at: positions, rise: sill above the roof edge there, back: how far behind the wall, pediment: look of the gable's front. */
+  dormers(at, rise, w, h, words, { look = 'white', roof = 'slate', back = 0.9, deep = 3, shape = 'gable', pediment } = {}) {
     for (const u of at) {
       const y = this.eave(u - w / 2, u + w / 2) + rise; if (y - rise < 3) continue;
       const a = u - w / 2 - 0.28, b = u + w / 2 + 0.28, top = y + h + 0.2;
       this.box(a, b, y - 0.7, top, -back - deep, -back, look);
-      if (shape === 'gable') this.slab([[a - 0.2, top], [b + 0.2, top], [u, top + (b - a) * 0.42]], -back - deep, -back + 0.15, roof);
-      else if (shape === 'curve') { const p = []; for (let i = 0; i <= 8; i++) p.push([b + 0.15 - ((b - a + 0.3) * i) / 8, top + 0.45 * Math.sin((Math.PI * i) / 8)]); this.slab(p, -back - deep, -back + 0.15, roof); }
+      if (shape === 'gable') {
+        this.slab([[a - 0.2, top], [b + 0.2, top], [u, top + (b - a) * 0.42]], -back - deep, -back + 0.15, roof);
+        if (pediment) this.slab([[a - 0.24, top - 0.08], [b + 0.24, top - 0.08], [u, top + (b - a) * 0.42 + 0.04]], -back + 0.15, -back + 0.22, pediment); // a gable front in another colour than the roof behind it
+      } else if (shape === 'curve') { const p = []; for (let i = 0; i <= 8; i++) p.push([b + 0.15 - ((b - a + 0.3) * i) / 8, top + 0.45 * Math.sin((Math.PI * i) / 8)]); this.slab(p, -back - deep, -back + 0.15, roof); }
       else this.box(a - 0.15, b + 0.15, top, top + 0.18, -back - deep, -back + 0.2, roof);
       this.strip(a + 0.02, b - 0.02, u, w + 0.56, y, w, h, words, -back + 0.03, 3, look);
     }
@@ -405,7 +407,8 @@ export function dress(spec, base, wallMat, chimneys = [], unused = () => {}) {
     }
   }
   // Chimneys found in the lidar scan (tools/bake_chimneys.py): stack, cap.
-  for (const [x, z, a, b, y0, y1] of spec.chimneys ? chimneys : []) {
+  for (const [x, z, a, b, y0, top] of spec.chimneys ? chimneys : []) {
+    const y1 = spec.lift ? spec.lift(x, top, z) : top;
     k.add(new THREE.BoxGeometry(a, y1 - y0, b).translate(x, (y0 + y1) / 2, z), spec.chimneys);
     k.add(new THREE.BoxGeometry(a + 0.25, 0.3, b + 0.25).translate(x, y1 - 0.25, z), 'stone');
   }
