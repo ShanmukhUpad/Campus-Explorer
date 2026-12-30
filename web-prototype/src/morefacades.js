@@ -8,7 +8,7 @@ import * as THREE from 'three';
 const span = (n, p) => Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * p);
 const tube = (r0, r1, h, n = 12) => new THREE.CylinderGeometry(r1, r0, h, n);
 /** A stretch of curtain wall: n equal glass bays from u0 to u1. A pane is at most 12.7 m tall, so tall walls take several. */
-function glaze(f, u0, u1, y0, y1, n, words = '1x4 dark blue bare', look = 'iron', d = 0.12) {
+export function glaze(f, u0, u1, y0, y1, n, words = '1x4 dark blue bare', look = 'iron', d = 0.12) {
   const p = (u1 - u0) / n, k = Math.ceil((y1 - y0) / 12.4), h = (y1 - y0) / k;
   for (let i = 0; i < k; i++) f.row(y0 + i * h, h - 0.12, p - 0.16, p, words, { n, from: u0, to: u1, d, look });
   return f;
@@ -21,6 +21,31 @@ function lattice(f, u0, u1, y0, y1, p = 1.7, look = 'brownb') {
     const y = (u) => (s > 0 ? y0 + (u - c) : y0 + (c - u)); f.slab([[a, y(a) - w], [b, y(b) - w], [b, y(b) + w], [a, y(a) + w]], 0, 0.05, look);
   }
   return f;
+}
+/**
+ * Siebel Center's copper drum: a shallow curved shell (15 m radius, measured in the scan) that rises from the roof terrace and is
+ * cut straight on both sides. Standing-seam copper, weathered green with mauve-brown streaks from the rim, and six slot windows.
+ */
+function copperDrum(k) {
+  const X = 216, Z = -707.7, R = 15.35, EAST = 0.352, WEST = -0.8, N = 36, FOOT = 14.9, TOP = 25.6, BACK = -712.6;
+  const rnd = (i) => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+  const SLOTS = [[3, 20.8, 22.5], [6, 20.4, 22.1], [9, 16.5, 18.2], [9, 19.1, 20.8], [14, 15.6, 18.0], [18, 14.9, 15.9]]; // panel, from, to
+  const GREEN = ['patina', 'patina2', 'patina3', 'patina', 'patina4', 'patina2'];
+  /** One panel: strips from the foot to the rim, stained from the top down. x, z: middle of the panel; turn: which way it faces. */
+  const panel = (i, x, z, turn, w) => {
+    const put = (y0, y1, look, d = 0, wide = w) => { if (y1 - y0 > 0.02) k.add(new THREE.PlaneGeometry(wide, y1 - y0).rotateY(turn).translate(x + Math.sin(turn) * d, (y0 + y1) / 2, z + Math.cos(turn) * d), look); };
+    const a = rnd(i), joint = FOOT + 2.5 + rnd(i + 50) * 5, stain = a > 0.8 ? 2 + rnd(i + 90) * 3.2 : a > 0.45 ? 0.8 + rnd(i + 90) * 2 : 0, cut = TOP - stain;
+    put(FOOT, joint, GREEN[Math.floor(rnd(i + 20) * 6)]); put(joint, cut, GREEN[Math.floor(rnd(i + 30) * 6)]); put(cut, TOP, a > 0.8 ? 'oldcopper' : 'mauve');
+    for (const [s, y0, y1] of SLOTS) if (s === i) { put(y0, y1, 'glass', 0.03, w * 0.8); put(y1, y1 + 0.1, 'iron', 0.04, w * 0.95); }
+    k.add(new THREE.BoxGeometry(0.05, TOP - FOOT, 0.12).rotateY(turn).translate(x + (Math.cos(turn) * w) / 2, (TOP + FOOT) / 2, z - (Math.sin(turn) * w) / 2), 'seam'); // the raised seam on one edge
+    k.add(new THREE.BoxGeometry(w + 0.06, 0.16, 0.3).rotateY(turn).translate(x, TOP, z), 'seam'); // the rim
+  };
+  const step = (EAST - WEST) / N, w = 2 * R * Math.sin(step / 2), rim = [];
+  for (let i = 0; i < N; i++) { const t = EAST - (i + 0.5) * step, r = R * Math.cos(step / 2); panel(i, X + r * Math.sin(t), Z - r * Math.cos(t), Math.PI - t, w); }
+  for (let i = 0; i <= N; i++) { const t = EAST - i * step; rim.push([X + R * Math.sin(t), Z - R * Math.cos(t)]); }
+  for (const [[x, z], turn, id] of [[rim[0], Math.PI / 2, 100], [rim[N], -Math.PI / 2, 200]]) { const n = Math.round((BACK - z) / w), p = (BACK - z) / n; for (let i = 0; i < n; i++) panel(id + i, x, z + (i + 0.5) * p, turn, p); }
+  const roof = new THREE.Shape([...rim, [rim[N][0], BACK], [rim[0][0], BACK]].map(([x, z]) => new THREE.Vector2(x, -z)));
+  k.add(new THREE.ShapeGeometry(roof).rotateX(-Math.PI / 2).translate(0, TOP - 0.2, 0), 'smooth'); // pale membrane, from the aerial photo
 }
 /** Brick gable with a stone coping, up to the ridge the scan shows (peak at u, heights left, middle, right). */
 function peak(f, u, l, m, r, look = 'brick') { const h = f.L / 2; return f.slab([[-h, 6], [h, 6], [h, r], [u, m], [-h, l]], 0, 0.2, look).slab([[-h - 0.15, l - 0.1], [u, m - 0.1], [h + 0.15, r - 0.1], [h + 0.15, r + 0.3], [u, m + 0.35], [-h - 0.15, l + 0.3]], -0.3, 0.32, 'smooth'); }
@@ -64,7 +89,7 @@ const cifStair = (f, slot) => { // brick stair tower: one glass slit from door t
   for (const u of [-0.55, -0.32, -0.09]) f.box(-Math.sign(slot) * -u * f.L - 0.05, -Math.sign(slot) * -u * f.L + 0.05, 0.6, f.eave() - 0.3, 0, 0.03, 'brownb');
 };
 /** A wall of glass: dark posts standing out, a bold band at every floor. */
-const curtain = (f, u0, u1, floors, n, d, words = '1x3 grey blue bare') => {
+export const curtain = (f, u0, u1, floors, n, d, words = '1x3 grey blue bare') => {
   for (let k = 0; k + 1 < floors.length; k++) { glaze(f, u0, u1, floors[k] + 0.35, floors[k + 1] - 0.35, n, words, 'iron', d); f.box(u0, u1, floors[k] - 0.35, floors[k] + 0.35, d - 0.1, d + 0.12, 'steel'); }
   for (let i = 0; i <= n; i++) { const u = u0 + (i * (u1 - u0)) / n; f.box(u - 0.07, u + 0.07, floors[0], floors.at(-1), d, d + 0.28, 'iron'); }
 };
@@ -175,7 +200,9 @@ export const MORE = {
     k.add(box(6.6, 1.1, 7.6).translate(-12, 36.0, -886), 'orangeb'); k.add(box(6.8, 0.25, 7.8).translate(-12, 36.6, -886), 'smooth'); k.add(tube(3.5, 0.05, 1.7, 4).rotateY(Math.PI / 4).translate(-11.8, 37.5, -885.5), 'teal');
   } },
 
-  'Siebel Center for Computer Science': { wall: 'brick', roof: [1, 1], faces: {
+  'Siebel Center for Computer Science': { wall: 'brick', roof: [1, 1],
+    trimRoof: (x, y, z) => (x > 203.5 && x < 224 && z > -729 && z < -712 ? Math.min(y, 20.2 + (z + 722) * 0.5) : y), // the scan's bump for the copper drum, modelled below
+    faces: {
     'W#0': (f) => { // stone foot, three rows of single windows, a strip of glass under the roof
       const h = f.L / 2; f.patch(-h, h, 0, 4.4, 'stone', 0.06); for (const y of [5.6, 9.6, 13.6]) f.row(y, 1.9, 1.25, 3.7, '2x2 grey bare'); f.patch(-h, h, 16.8, 20.4, 'metal', 0.06).row(17.2, 2.6, 1.7, 1.9, '1x2 grey blue bare', { d: 0.1, look: 'greyl' }).box(-h - 0.5, h + 0.5, 20.4, 20.9, -1, 1.5, 'steel');
     },
@@ -194,8 +221,14 @@ export const MORE = {
     const g = at(236, -735.4, 'N', 28, 22); g.fill(5, 19.4); // three glass boxes stepping forward over the brick terrace
     [[-14, -5, 0.4], [-4.6, 4.4, 1.6], [4.8, 13.8, 2.8]].forEach(([a, b, d]) => { g.box(a, b, 6.2, 19.9, 0, d, 'glass').box(a - 0.25, a, 6.0, 20.2, 0, d + 0.2, 'silverp').box(b, b + 0.25, 6.0, 20.2, 0, d + 0.2, 'silverp'); glaze(g, a, b, 6.2, 19.9, 5, '1x7 grey blue bare', 'greyl', d + 0.05); for (let y = 7; y < 20; y += 1.6) g.box(a, b, y, y + 0.09, d, d + 0.35, 'silver'); });
     const c = at(175, -738, 'E', 34, 21); c.fill(4, 19.5); c.patch(-17, 17, 0, 4.6, 'stone', 0.06); for (const y of [6, 10.2]) c.row(y, 1.9, 1.25, 3.7, '2x2 grey bare', { d: 0.1 }); glaze(c, -17, 17, 14.2, 18.6, 17, '1x3 grey blue bare', 'greyl', 0.12); c.box(-17.5, 17.5, 18.9, 19.5, -1, 1.6, 'steel');
-    const w = at(204, -719.9, 'N', 25, 24); glaze(w, -12.5, 12.5, 9.5, 21, 13, '1x5 grey blue bare', 'greyl', 0.12); w.box(-12.5, 12.5, 21, 21.5, -0.5, 0.8, 'steel'); // storeys behind it
-    k.add(tube(6.3, 6.3, 7.4, 28).translate(214.5, 23.4, -721.5), 'copper');
+    const p = at(220.6, -731.2, 'N', 3.8, 19.3); glaze(p, -1.9, 1.9, 5, 19, 2, '1x7 grey blue bare', 'greyl', 0.06); // the glass runs on past the boxes
+    const e = at(218.65, -726.95, 'W', 8.5, 19.3); glaze(e, -4.25, 4.25, 14.9, 19, 4, '1x3 grey blue bare', 'greyl', 0.06);
+    const v = at(195.2, -724.4, 'N', 15, 21), w = at(206.8, -722.75, 'N', 8.4, 21); glaze(v, -7.5, 7.5, 5.4, 19.8, 8, '1x3 grey blue bare', 'greyl', 0.06); glaze(w, -4.2, 4.2, 14.9, 19.8, 4, '1x3 grey blue bare', 'greyl', 0.06); // the storeys beside the drum, under a deep brown eave
+    const x = at(202.75, -723.6, 'E', 1.8, 21), y = at(221.9, -734.7, 'W', 7.4, 21); x.patch(-0.9, 0.9, 14.9, 19.8, 'greyl', 0.02); glaze(y, -3.7, 3.7, 5.4, 19.6, 4, '1x7 grey blue bare', 'greyl', 0.06);
+    k.add(new THREE.BoxGeometry(24, 0.4, 4).translate(197.6, 20.05, -723.6), 'bronze');
+    const r = at(210.25, -726.05, [-0.283, -0.959], 18, 16.2); r.box(-9, 9, 14.9, 16.05, -0.1, -0.04, 'railglass').box(-9, 9, 16.05, 16.13, -0.12, -0.02, 'silver'); // glass rail of the roof terrace
+    for (let u = -9; u <= 9; u += 1.8) r.box(u - 0.03, u + 0.03, 14.9, 16.1, -0.13, -0.02, 'silver');
+    copperDrum(k);
   } },
 
   'Digital Computer Laboratory': { wall: 'orange', roof: [2, 1], faces: {

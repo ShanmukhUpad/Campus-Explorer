@@ -145,7 +145,7 @@ function leafMaterial() {
 
 const NEAR = 260, MID = 780; // meters from the camera
 
-export function buildTrees(bytes) {
+export function buildTrees(bytes, ground = () => 0) {
   const f = unpack(bytes, 'TREE'), n = f.header.n, groups = f.header.groups;
   const xz = f.take(Int16Array, n * 2), hs = f.take(Uint8Array, n), rs = f.take(Uint8Array, n), gs = f.take(Uint8Array, n);
   const rand = mulberry32(42), leaves = leafMaterial();
@@ -155,12 +155,12 @@ export function buildTrees(bytes) {
 
   // Per tree: place, size, form and random traits (used for tone only).
   const trees = Array.from({ length: n }, (_, i) => {
-    const x = xz[i * 2] / 10, z = xz[i * 2 + 1] / 10, h = hs[i] / 5, r = rs[i] / 10, g = groups[gs[i]], ratio = r / h;
+    const x = xz[i * 2] / 10, z = xz[i * 2 + 1] / 10, h = hs[i] / 5, r = rs[i] / 10, g = groups[gs[i]], ratio = r / h, y = ground(x, z); // lower on the banks of the creek
     const form = FORM_OF[g] ?? (ratio < 0.27 ? 'oval' : ratio > 0.40 ? 'spreading' : 'round');
     const base = h * FORMS[form].base, turn = rand() * 6.283, q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn);
     return { x, z, h, r, group: g, form: names.indexOf(form), a: rand(), b: rand(), c: rand(), evergreen: g === 'conifer',
-      crown: new THREE.Matrix4().compose(new THREE.Vector3(x, base, z), q, new THREE.Vector3(r, h - base, r)),
-      wood: new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(Math.max(h, r * 2.2), h, Math.max(h, r * 2.2))),
+      crown: new THREE.Matrix4().compose(new THREE.Vector3(x, y + base, z), q, new THREE.Vector3(r, h - base, r)),
+      wood: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(Math.max(h, r * 2.2), h, Math.max(h, r * 2.2))),
       colour: new THREE.Color() };
   });
   const count = names.map((_, k) => trees.reduce((s, t) => s + (t.form === k), 0));

@@ -8,12 +8,17 @@ import PHOTOS from '../data/facade_photos.json';
 import roofData from '../data/roofs.bin.gz';
 import treeData from '../data/trees_lidar.bin.gz';
 import groundData from '../data/ground.bin.gz';
+import OUTSIDE from '../data/outside.json';
+import creekData from '../data/creek.bin.gz';
 import { buildBuildings, buildGround, buildTable, setColorMode, setFacadeNight, setWindows, setSnow, CATEGORY_STYLE } from './campus.js';
 import { SEASON_NAMES, seasonFromDate, GRASS, BASE } from './seasons.js';
 import { createSnow } from './snow.js';
 import { readRoofs } from './roofs.js';
 import { buildTrees } from './trees.js';
 import { buildTerrace } from './terrace.js';
+import { buildPorch, underPorch } from './porch.js';
+import { readCreek } from './creek.js';
+import { createSearch } from './search.js';
 import { setupLook } from './look.js';
 import { createRealistic } from './realistic.js';
 import { createPointCloud, RAMP } from './pointcloud.js';
@@ -61,11 +66,12 @@ const updateKeys = createKeyControls(camera, controls); // WASD / arrows, Q/E tu
 const table = buildTable(campus.radius);
 const tableParts = ['wood', 'edge', 'legWood'].map((k) => { const m = table.userData[k].material ?? table.userData[k]; return { m, hex: m.color.getHex() }; });
 scene.add(table);
-const ground = { ...buildGround(campus, groundData), terrace: buildTerrace() };
+const creek = readCreek(creekData);
+const ground = { ...buildGround(campus, groundData, creek, underPorch), terrace: buildTerrace(), porch: buildPorch() };
 for (const m of Object.values(ground)) scene.add(m);
 const buildings = buildBuildings(campus, readRoofs(roofData));
 const buildingMesh = buildings.userData.merged; // the one mesh that actually draws all buildings
-trees = buildTrees(treeData); // every treetop in the lidar scan
+trees = buildTrees(treeData, creek.dip); // every treetop in the lidar scan
 scene.add(buildings, buildingMesh, trees);
 
 // Realistic view (Google Photorealistic 3D Tiles). Loaded once behind the opening screen, shown when switched on.
@@ -170,7 +176,8 @@ function applySeason(date = chosenDate()) {
   ground.grass.material.color.setHex(GRASS[s]);
   ground.base.material.color.setHex(BASE[s]);
   ground.base.userData.lawn.setHex(GRASS[s]);
-  ground.terrace.userData.setSeason(s);
+  ground.valley.material.color.setHex(BASE[s]);
+  for (const part of [ground.terrace, ground.porch, ground.valley]) part.userData.setSeason(s);
   setSnow(buildings, s === 3 ? 1 : 0);
   look.setSeason(s);
   if (sunDir.y > 0) skyLight(Math.min(1, sunDir.y * 6) * sunDir.y * 1.6, s === 3); // snow throws more light back
@@ -199,7 +206,7 @@ function pick(event, objects) {
 const FLOORS_SOURCE = { uiuc: 'UIUC Facilities & Services', web: 'published source', osm: 'OpenStreetMap', est: 'estimated from measured height' };
 const HEIGHT_SOURCE = { lidar: 'measured (USGS lidar, 2019)', osm: 'OpenStreetMap', web: 'published source',
   floors: 'estimated from floor count', overture: 'estimate (Overture Maps)' };
-const WALL_NAME = { brick: 'red brick', buff: 'buff brick', orange: 'orange brick', limestone: 'limestone', sandstone: 'sandstone', concrete: 'concrete', wood: 'painted wood', stucco: 'stucco', whitepanel: 'white panels', greypanel: 'grey panels', navypanel: 'navy metal panels', bronzepanel: 'bronze metal panels', taupe: 'taupe stucco' };
+const WALL_NAME = { brick: 'red brick', buff: 'buff brick', orange: 'orange brick', terra: 'terracotta brick', russet: 'dark red terracotta', limestone: 'limestone', sandstone: 'sandstone', concrete: 'concrete', wood: 'painted wood', stucco: 'stucco', whitepanel: 'white panels', greypanel: 'grey panels', navypanel: 'navy metal panels', bronzepanel: 'bronze metal panels', taupe: 'taupe stucco' };
 function lookText(d) {
   if (d.modelled) return 'Modelled by hand: shape from lidar (2019), front from a photo. Sides and back are left plain.';
   const roof = d.roofMeasured ? 'Roof shape measured (lidar, 2019)' : 'Flat roof assumed (no 2019 scan of this building)';
@@ -329,7 +336,7 @@ renderer.domElement.addEventListener('wheel', () => { flight.on = false; }, { pa
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5 || e.button !== 0) return;
   if (measuring) {
-    const hit = pick(e, [...buildings.children, ground.base]);
+    const hit = pick(e, [...buildings.children, ground.valley, ground.base]);
     if (hit) addMeasurePoint(hit.point);
   } else {
     const hit = pick(e, buildings.children);
@@ -354,22 +361,19 @@ renderer.domElement.addEventListener('pointermove', (e) => {
 
 // ---------- Search ----------
 const named = buildings.children.filter((m) => m.userData.name);
-const list = $('names');
-for (const n of [...new Set(named.map((m) => m.userData.name))].sort()) {
-  const o = document.createElement('option'); o.value = n; list.appendChild(o);
+const byName = new Map(); // some names cover several outlines: fly to the largest
+for (const m of named) {
+  m.geometry.computeBoundingSphere();
+  const had = byName.get(m.userData.name);
+  if (!had || had.geometry.boundingSphere.radius < m.geometry.boundingSphere.radius) byName.set(m.userData.name, m);
 }
-$('search').addEventListener('change', (e) => {
-  const q = e.target.value.trim().toLowerCase();
-  if (!q) return;
-  const hit = named.find((m) => m.userData.name.toLowerCase() === q)
-    || named.find((m) => m.userData.name.toLowerCase().includes(q));
-  if (hit) flyTo(hit);
-});
+createSearch({ input: $('search'), list: $('hits'), names: [...byName.keys()].sort(), outside: OUTSIDE,
+  onPick: (name) => (byName.has(name) ? (notice(''), flyTo(byName.get(name))) : notice(`${name} is not in the model: it stands ${OUTSIDE[name].toLocaleString()} m from the Main Quad, and the model covers ${campus.radius.toLocaleString()} m.`)) });
 
 // ---------- Layers ----------
 const layerTargets = {
   buildings: [buildings, buildingMesh], trees: [trees], roads: [ground.roads, ground.kerbs, ground.rail].filter(Boolean),
-  paths: [ground.paths, ground.terrace], grass: [ground.grass], water: [ground.water],
+  paths: [ground.paths, ground.bridges, ground.terrace, ground.porch], grass: [ground.grass], water: [ground.water],
 };
 for (const box of document.querySelectorAll('[data-layer]')) {
   box.addEventListener('change', () => {
@@ -404,6 +408,8 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape') openPop(null
 // ---------- Look toggles ----------
 // Building style depends on the switches: Realistic view or the point cloud replace our model (only one of the two
 // at a time), otherwise the painted model or type colors.
+for (const id of ['realistic', 'pointcloud']) $(id).checked = false; // always open in the model, also when the browser remembers the switches from last time
+window.addEventListener('pageshow', () => { if (opening.on && overlayOn()) { $('realistic').checked = $('pointcloud').checked = false; applyStyle(); } });
 const overlayOn = () => $('realistic').checked || $('pointcloud').checked;
 function applyStyle() {
   const real = $('realistic').checked, points = $('pointcloud').checked, overlay = real || points;
@@ -553,6 +559,8 @@ function adaptResolution(now) {
   else if (fps > cap * 0.95 && ratio < maxRatio) { if (++goodSeconds >= 3) { applyRatio(Math.min(maxRatio, ratio + 0.1)); goodSeconds = 0; } }
   else goodSeconds = 0;
 }
+// Google's credits sit just above our own credit line, however many lines that takes.
+new ResizeObserver(() => document.documentElement.style.setProperty('--credits', `${$('credits').offsetHeight}px`)).observe($('credits'));
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();

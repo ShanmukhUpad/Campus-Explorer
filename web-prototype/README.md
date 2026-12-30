@@ -9,7 +9,7 @@ inside it), so it works offline with no server. The one exception is the lidar p
 
 ## What it does
 - The campus as a **crafted tabletop model**: a painted miniature on a walnut planning table, with soft gallery
-  light and a shallow focus. 1,072 buildings within 1 km of the Main Quad stand on their real footprints; 965 have their real roof shape.
+  light and a shallow focus. 1,072 buildings within 1 km of the Main Quad stand on their real footprints; 971 have their real roof shape.
 - **Color by type** repaints the model (brick = academic, cream = residential, sand = civic and sport, blue-grey = commercial, grey = parking).
 - **Click a building** to see its name, use, height, footprint, and where its roof and wall colors come from. Hover to see names.
 - **Find a building:** type a name and the camera flies there.
@@ -30,10 +30,13 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | `src/facade.js` | The painted wall and roof shader: bricks, stone, clapboard, concrete, slates, cornices, snow, and a thin line at every floor whose count is real. An evenly spaced window pattern can be switched on; it is typical, not the real windows. |
 | `src/landmarks.js` | Buildings modelled by hand, with their real openings. Foellinger Auditorium: shape from the lidar scan, north front from a photo. |
 | `src/terrace.js` | The curved stone terrace in front of Foellinger: railing, paving, hedges, flower beds, grasses. Position and heights from the lidar scan and aerial photos. |
-| `src/facades.js`, `src/towers.js`, `src/morefacades.js` | Fronts of 127 more buildings (15 of them apartment blocks), each drawn by eye from a photo. Sides no photo shows stay plain or are marked as assumed. |
+| `src/facades.js`, `src/towers.js`, `src/morefacades.js`, `src/foundfacades.js`, `src/housefacades.js` | Fronts of 243 more buildings, each drawn by eye from a photo. Sides no photo shows stay plain or are marked as assumed. |
 | `src/facadekit.js` | The drawing tools those files use: windows, doors, columns, gables, balconies, panels. |
 | `src/sun.js` | NOAA's solar position formula: date + time + location gives the sun's compass direction and height. Also a short version of the lunar formulas for the moon (good to about a degree). |
 | `src/main.js` | The scene: camera, mouse controls (OrbitControls), lights, shadows, and the UI. Clicking uses a **raycaster**, which fires a ray from the camera through the mouse position and returns the first building it hits. |
+| `src/porch.js` | Engineering Hall's half-round terrace above the creek: railing, brick floor, stair, retaining wall. Curve and heights from the lidar scan, details from photos. |
+| `src/creek.js` | Boneyard Creek's valley: carves the measured depth into the flat ground, adds water, stone banks and reeds, and lets paths follow it or bridge it. |
+| `src/search.js` | Find a building by name or acronym, with suggestions while typing. Knows campus buildings just past the edge of the model and says so. |
 | `src/keys.js` | Keyboard flying: WASD / arrows move, Q/E turn, R/F zoom, Shift faster. Moves the camera *and* the orbit point together, so mouse and keys mix. Keys are ignored while typing in search. |
 | `src/sky.js` | The sky, a shader on a big sphere: blue by day, orange toward the sun at sunset, stars and a moon with its real phase at night. Follows the date and time sliders. Clouds and stars are decoration. |
 | `src/skylight.js` | Light from the sky: the sky dome is photographed into a small panorama whenever the sun moves; it lights the shade and is mirrored in the windows. |
@@ -54,7 +57,11 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | `tools/bake_lidar_trees.py` | Run after `fetch_naip.py`. Finds treetops in the lidar scan (position, height, crown width), then keeps only those whose crown is visible in both the 2023 and 2025 photos, judged by a small classifier. Adds the species from OpenStreetMap where a mapped tree matches. Saves `data/trees_lidar.bin.gz`. |
 | `tools/bake_ground.py` | Run once. Marks lawn versus paving from the aerial photo (plants reflect a lot of near-infrared light). Saves `data/ground.bin.gz`. |
 | `tools/bake_chimneys.py` | Run when a front lists chimneys. Finds their real height in the lidar scan. Saves `data/chimneys.json`. |
+| `tools/bake_creek.py` | Run after `bake_ground.py`. Measures the creek's valley in the lidar scan and saves `data/creek.bin.gz`. Only open stretches: elsewhere the creek runs in a pipe and is not drawn. |
+| `tools/bake_outside.py` | Lists university buildings just outside the model for the search (`data/outside.json`). |
+| `tools/check_search.mjs` | Checks the search: acronyms, partial names, every building found by its own name. |
 | `tools/check_facades.mjs` | Checks every front: right building, right side, nothing sticking out. |
+| `tools/show_walls.mjs` | Prints a building's walls (side, length, roof edge), to work out which side a photo shows. |
 | `src/realistic.js` | Optional **Realistic** view: Google Photorealistic 3D Tiles (a 3D mesh made from aerial photos) streamed through Cesium ion with NASA's 3DTilesRenderer, cut to the 1 km circle. Loads once behind the opening screen and stays in memory, so every visit uses some of the free monthly quota. The invisible building footprints stay on top so clicking still works. Google credits must stay visible. |
 | `src/style.js` | The image filters: the **tilt-shift lens** and color grade of the model view, and for the photo view a Kuwahara "paint" filter with soft ink outlines. |
 | `build.mjs` | Uses esbuild to bundle everything into the single `dist/index.html`. |

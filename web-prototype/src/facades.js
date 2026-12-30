@@ -19,12 +19,16 @@
 import * as THREE from 'three';
 import { TOWERS } from './towers.js';
 import { MORE } from './morefacades.js';
+import { FOUND } from './foundfacades.js';
+import { HOUSES } from './housefacades.js';
 
 const span = (n, p) => Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * p); // n positions, p apart, centred
 const each = (...rows) => (f) => { for (const r of rows) f.row(...r); };            // just rows of windows
 
 export const FACADES = {
   ...TOWERS, // Campustown's apartment blocks
+  ...FOUND, // buildings that were plain until photos turned up: SDRP, ECEB, Nugent, NCSA, IGB and more
+  ...HOUSES, // fraternities and sororities, small campus buildings, more apartments and shops
   ...MORE, // engineering campus, Davenport, Krannert Center, residence halls, churches
   // ---------- Main Quad ----------
   'Illini Union': { wall: 'brick', cornice: [0.75, 0.5, 'white'], belts: [[5.0, 0.35]], chimneys: 'brick', faces: {
@@ -393,7 +397,6 @@ export const FACADES = {
   } },
   'Taft Hall': dorm({ E: [12, 3.8] }), 'Van Doren Hall': dorm({ 'N#0': [6, 3.9], 'N#1': [3, 3.6], 'N#3': [2, 3.9] }),
   'Noble Hall': dorm({ 'W#0': [6, 4.4], 'W>8': [2, 4.0], N: [2, 4.4] }, '3x2 white'), 'Flagg Hall': { ...dorm({ 'S#0 S#1': [6, 3.9] }, '2x2 white', (f) => f.box(-5.2, 5.2, 0, 4.0, 0, 0.5, 'dark').win(0, 0.3, 9, 3.2, '6x2 dark bare', 0.56, 'dark').box(-5.6, 5.6, 4.0, 4.5, 0, 1.8, 'bronze'), 'S#2'), extra: (at) => { const f = at(-575, 517.3, 'S', 10.6, 16); f.fill(4.3, 16); for (const y of [5.7, 8.25, 10.8, 13.35]) f.row(y, 1.35, 1.9, 3.3, '2x2 white sill', { n: 3 }); } },
-  'Snyder Hall': ribbons('N E'), 'Scott Hall': ribbons('S'), 'Weston Hall': ribbons('S'),
   'Carr Hall': { wall: 'brick', cornice: [0.35, 0.3, 'white'], faces: {
     'N': (f) => { for (let k = 0; k < 4; k++) f.row(1.6 + k * 2.75, 1.7, 1.5, 3.0, '1x1 grey panel', { n: 17 }); for (let i = 0; i <= 17; i++) f.box((i - 8.5) * 3 - 0.12, (i - 8.5) * 3 + 0.12, 0.6, 12.4, 0, 0.45, 'white'); },
     'E': (f) => { f.box(-5.2, 5.2, 0.4, 12.2, 0, 0.08, 'panelgreen'); for (let k = 0; k < 4; k++) f.row(1.2 + k * 2.85, 1.9, 1.35, 1.7, '1x1 dark bare', { n: 6, from: -5.1, to: 5.1, d: 0.12, look: 'panelgreen' }); for (const u of [-5.2, -1.73, 1.73, 5.2]) f.box(u - 0.09, u + 0.09, 0.4, 12.2, 0, 0.3, 'white'); },

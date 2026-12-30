@@ -48,7 +48,7 @@ materials, a walnut table). An optional Realistic view streams Google Photoreali
 
 Idea: a museum-quality miniature of campus on its planning table. It was prompted by the look of another campus project
 ("Late for Class", a skating game), but takes nothing from it: no characters, game UI, lettering, code or assets.
-- Roofs: 965 of 1,072 from the lidar scan, 107 flat (now built from planes, see Look below). The first, draped version was checked against the raw scan on 156 buildings: the typical height
+- Roofs: 971 of 1,072 from the lidar scan, 101 flat (now built from planes, see Look below). The first, draped version was checked against the raw scan on 156 buildings: the typical height
   difference is 0.07 m, after removing each building's constant offset.
 - Trees: 4,939. The first version had 8,761, many of them fake: stray echoes (one "38 m tree" stood on the bare Main Quad),
   wall edges classified as vegetation, and trees felled since 2019. Now every tree must show in the 2023 and 2025 photos.
@@ -129,21 +129,31 @@ Source: cs418.cs.illinois.edu/website/text/ (nanite, aliasing, clipping, gpu, le
   the final green cap lives in SharpenShader (after OutputPass), because a cap before tone mapping got re-boosted.
 
 ## Building fronts from photos (done)
-- 127 buildings have hand-written fronts: 30 in `web-prototype/src/morefacades.js` (engineering campus, Davenport, Krannert Center, halls, churches), 82 in `web-prototype/src/facades.js` (format explained at the top) and 15 apartment blocks in
+- 243 buildings have hand-written fronts: 64 in `web-prototype/src/housefacades.js` (fraternity and sorority houses, small campus buildings, apartments, shops), 55 in `web-prototype/src/foundfacades.js`, 30 in `web-prototype/src/morefacades.js` (engineering campus, Davenport, Krannert Center, halls, churches), 79 in `web-prototype/src/facades.js` (format explained at the top) and 15 apartment blocks in
   `src/towers.js`. Drawing tools are in `facadekit.js`. Foellinger is separate, in `landmarks.js`.
 - Every front is drawn by eye from a photo. Sides without a photo stay plain, or carry `same:` when they copy the opposite side; the info card
   says so. Never invent windows. Google's 3D tiles may not be used to measure or trace buildings, so apartment fronts come from photos by
   architects, builders, owners and Wikipedia.
 - Photo credits: `web-prototype/data/facade_photos.json`, shown on the info card.
 - To add a building: write its entry, add its credit, run `node tools/check_facades.mjs [name]`, and if it has `chimneys:` run
-  `python tools/bake_chimneys.py data/campus.json src/facades.js data/chimneys.json`.
+  `python tools/bake_chimneys.py data/campus.json src/facades.js,src/foundfacades.js,src/housefacades.js,src/morefacades.js data/chimneys.json`.
 - All fronts were viewed in the browser. Night, snow, colour by type, point cloud and clicking were tested again afterwards.
 - `web-prototype/src/terrace.js` is Foellinger's stone terrace. Left out: the diamond lines in its paving, seen only in Street View.
 - Best source for more: https://uihistories.library.illinois.edu/virtualtour/ (several photos per building, but none newer than about 2006).
-- Big buildings still plain for lack of a photo: ECE, Sidney Lu, Holonyak MNTL, IGB, NCSA, Newman Hall's tower, Ikenberry dining, Architecture,
-  Wohlers, Art & Design, Siebel Center for Design, Materials Research Lab, Illini Union Bookstore. Partly done: Loomis, Siebel, Law, McKinley (plain).
-- Also no usable photo, so still plain: Hendrick House, Presby Hall, VUE, Smile, Rive, South 3rd Lofts, Gregory Place, Nugent, Bankier,
-  901 Western and unnamed small houses. Also plain: the podium of 309 Green, the north block of Octave, three sides of Seven07.
+- `web-prototype/src/foundfacades.js` (55 entries) holds fronts from photos on university, architects', builders' and owners' pages, plus open
+  canopies for everything mapped as a roof and the sunken court of the old Undergraduate Library. Check the photo page's title before
+  using a photo: search results mix buildings up (a photo found for the North Campus deck was really deck E15).
+- Estimated from photos, not measured (newer than the 2019 scan): heights of Wymer, Siebel Center for Design, the Lu MEB wing, Legacy202 and E15.
+  Assumed: which side the Medical Sciences windows face, corner posts of small canopies.
+- Archives and Special Collections Facility (old Undergraduate Library) is shown as in the 2019 scan; it is being rebuilt until spring 2028.
+- `node tools/show_walls.mjs "Name"` prints a building's walls (side, length, roof edge): use it to match a photo to a side.
+- Siebel Center's copper drum (`copperDrum` in `morefacades.js`): curve, width and height from the scan, seams, stains and slots from photos. Its bump is
+  cut out of the scanned roof with `trimRoof` in the building's entry; use the same for any roof part that gets its own model.
+- Civil and Environmental Engineering was half built in the 2019 scan (`HALF_BUILT` in `enrich_buildings.py`): its height now comes from its floors.
+- About 120 named buildings are still plain because no clear photo of a known side turned up. Larger ones: Engineering Sciences,
+  Food Service, Advanced Computation, Lincoln/Allen dining, Art Annexes, Meat Science, Turner greenhouse. User's rule: real photos only, invent nothing.
+- `enrich_buildings.py` once took old buildings with a low main roof for "built after the scan" and drew them too tall (Lincoln/Allen dining 24 m
+  instead of 8 m). A known building year up to 2017 now keeps the measured height.
 
 ## Look (changed 2026-12-29)
 - Aim: the soft, sunny, hazy feel of the "Late for Class" video, but realistic and without its idea or assets.
@@ -152,7 +162,15 @@ Source: cs418.cs.illinois.edu/website/text/ (nanite, aliasing, clipping, gpu, le
 - Haze starts near the subject and fades to `sky.userData.mist()`. Clouds are heaped 3D noise in `sky.js`.
 - Light (`main.js`, `skylight.js`): strong warm sun, shade lit by a panorama of our own sky (also mirrored in the glass) plus a soft neutral fill. Opens at 6 PM.
   The old indoor "RoomEnvironment", strong fill and near haze made everything flat and toy-like; so did bricks drawn 4x too big. Don't bring them back.
-- Roofs (`tools/roof_planes.py`): planes instead of a draped mesh. 963 of 965 scanned roofs; two tiny sheds keep the draped one. Nearly flat buildings drop
+- Roofs (`tools/roof_planes.py`): planes instead of a draped mesh. 969 of 971 scanned roofs; two tiny sheds keep the draped one. Nearly flat buildings drop
   small stray slopes (smeared steps, solar panels). If a roof looks wrong, compare it with the 2023 aerial photo and add its decks to `tools/roof_hints.json`.
 - CIF: its mapped outline is the roof edge, so its walls stand 2.6 m inside it (an estimate from the photos).
 - Speed at 1.7 million pixels on this laptop: 15 to 17.5 ms per frame, about 57 to 68 fps.
+
+## Creek, Engineering Hall and search (2026-12-29)
+- The ground is flat except along Boneyard Creek (`creek.js`): 975 m of open creek, up to 4.9 m deep, measured. OpenStreetMap's line also covers
+  the piped stretches; those are no longer drawn. The table top under the model is at -5 m, so nothing may go deeper.
+- Engineering Hall's mapped outline lies 1.9 m west and 1.3 m north of the scan; `porch.js` and `bake_creek.py` move the terrace with it (same numbers in both).
+- Estimated on the terrace: number of balusters, plaques and steps. Left out: the white tent in the 2023 aerial photo, the small kiosks by the bridge.
+- Search: short names that aren't plain initials are listed in `search.js` (`SHORT`). The ARC and 16 others lie just outside the 1 km circle.
+- The photo and point switches are always off at the start, even if the browser remembers them.

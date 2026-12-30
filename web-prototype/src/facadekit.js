@@ -27,13 +27,13 @@ export function style(words) {
 
 // ---- Paints for the solid parts: [material, colour] ----
 export const LOOK = Object.fromEntries(Object.entries({
-  brick: [MAT.brick, 0x8d5143], terra: [MAT.brick, 0xa3664c], stone: [MAT.limestone, 0xc9c1ad], smooth: [MAT.stucco, 0xcfc8b6], white: [MAT.stucco, 0xe4e1d8], sandstone: [MAT.sandstone, 0x9c8a74],
+  brick: [MAT.brick, 0x8d5143], terra: [MAT.brick, 0xa3664c], russet: [MAT.brick, 0x8c4432], clay: [MAT.stucco, 0x7e3b2b], emerald: [MAT.stucco, 0x3f9a68], mint: [MAT.stucco, 0x9fd0b0], tan: [MAT.stucco, 0xb59a78], bluep: [MAT.stucco, 0x7ba0a8], stone: [MAT.limestone, 0xc9c1ad], smooth: [MAT.stucco, 0xcfc8b6], white: [MAT.stucco, 0xe4e1d8], sandstone: [MAT.sandstone, 0x9c8a74],
   orange: [MAT.orange, 0xb87552], copper: [MAT.flat, 0x74a08d], slate: [MAT.sloped, 0x5d6b70], tile: [MAT.sloped, 0xa85a3c], shingle: [MAT.sloped, 0x67503f], greenslate: [MAT.sloped, 0x6f8f7e], tar: [MAT.flat, 0x5a5b5e], metal: [MAT.flat, 0x9aa1a5],
   silver: [MAT.flat, 0xc9cdd0], timber: [MAT.stucco, 0x4a3a30], maroon: [MAT.stucco, 0x6b2a30], yellow: [MAT.limestone, 0xcdb98a], wood: [MAT.stucco, 0x8a5a38], dark: [MAT.stucco, 0x3a3532], iron: [MAT.stucco, 0x33383b], concrete: [MAT.concrete, 0xb0aca3],
   // apartment towers: metal and cement panels, siding, balcony glass
   whitep: [MAT.concrete, 0xdde0e0], silverp: [MAT.concrete, 0xc3c8cb], greyl: [MAT.stucco, 0xb9bec1], greyp: [MAT.concrete, 0x8d9295], midgrey: [MAT.stucco, 0x6d7275], dkgrey: [MAT.stucco, 0x504f50], navy: [MAT.concrete, 0x3a4155], sky: [MAT.stucco, 0x6ea9c6], rustp: [MAT.concrete, 0xbd6343],
   redp: [MAT.brick, 0xa4553f], redb: [MAT.brick, 0x9c5744], brownb: [MAT.brick, 0x77594a], orangeb: [MAT.brick, 0xb0714f], palep: [MAT.limestone, 0xcfc7b6], taupe: [MAT.stucco, 0xa89e8f], ribbed: [MAT.stucco, 0x7a7064], slateb: [MAT.stucco, 0x707c88], steelb: [MAT.stucco, 0x59636d], railglass: [MAT.stucco, 0xa9bdc6], plum: [MAT.stucco, 0x6f3c3c],
-  steel: [MAT.stucco, 0x4b5257], teal: [MAT.glass, 0x2c6a6c], tealf: [MAT.stucco, 0x4f8d8b], aqua: [MAT.stucco, 0xa9cdc3], pane: [MAT.glass, 0x7d93a3], // steelwork, Beckman's green glass, roof windows
+  steel: [MAT.stucco, 0x4b5257], patina: [MAT.stucco, 0xa3cdc8], patina2: [MAT.stucco, 0x97c2be], patina3: [MAT.stucco, 0xb0d5d0], patina4: [MAT.stucco, 0x8fb5b3], mauve: [MAT.stucco, 0x9aa6a8], oldcopper: [MAT.stucco, 0x8a7a7b], seam: [MAT.stucco, 0x739e9a], teal: [MAT.glass, 0x2c6a6c], tealf: [MAT.stucco, 0x4f8d8b], aqua: [MAT.stucco, 0xa9cdc3], pane: [MAT.glass, 0x7d93a3], // steelwork, Beckman's green glass, roof windows
   buff: [MAT.buff, 0xc4a27a], cream: [MAT.stucco, 0xe3d7b8], panelgreen: [MAT.stucco, 0x8f9f8c], red: [MAT.stucco, 0x7c2c28], green: [MAT.stucco, 0x47584d], panel: [MAT.stucco, 0xd9dbd8], glass: [MAT.glass, 0x1c2630], lamp: [MAT.lamp, 0xf2efe6], clock: [MAT.flat, 0x7fa9c9], bronze: [MAT.stucco, 0x4a3b2c],
 }).map(([k, [m, c]]) => [k, { mat: m, color: new THREE.Color(c) }]));
 

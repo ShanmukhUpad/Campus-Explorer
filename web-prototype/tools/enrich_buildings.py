@@ -31,6 +31,8 @@ data = json.load(open(CAMPUS))
 B = data['buildings']
 uiuc = json.load(open(os.path.join(DATA, 'uiuc_floors.json')))
 osm = json.load(open(os.path.join(DATA, 'osm_buildings.json')))
+# Listed under the old Hydrosystems Laboratory's year (1970), but the scan caught its new wing as an unfinished shell.
+HALF_BUILT = {'Civil and Environmental Engineering Building'}
 lidar = json.load(open(os.path.join(DATA, 'lidar_heights.json')))
 lookup = {}
 with open(os.path.join(HERE, 'floors_lookup.csv'), newline='', encoding='utf-8') as fh:
@@ -114,16 +116,21 @@ for i, b in enumerate(B):
     if fs == 'osm' and l['ok'] and l['mid'] and l['mid'] / f > (6 if b['c'] == 'residential' else 9):
         r['osm_rejected'] = f'OSM building:levels {f} but lidar roof {l["mid"]} m'; f = fb = fs = None
     r.update(f=f, fb=fb, fs=fs, fg=fg)
-    # Lidar is used unless the building was unfinished in April 2019: too little roof, or far too low for its floors.
+    # Lidar is used unless the building was unfinished in April 2019: too little roof, or far too low for its floors. A
+    # building known to be older than the scan keeps its measured height: a low main roof then just means a wide low part
+    # beside a taller one, or a floor list that belongs to the whole complex (Lincoln/Allen Dining Hall).
+    year = str((u or {}).get('year') or ''); old = year.isdigit() and int(year) <= 2017 and l['cover'] >= 0.85
     lid_ok = l['ok'] and l['top'] is not None and l['top'] >= 2
-    if lid_ok and f and l['mid'] / f < 2.3: lid_ok = False; r['lidar_note'] = 'too low for its floors (built after 2019?)'
+    r['low'] = bool(lid_ok and f and l['mid'] / f < 2.3)
+    if b['n'] in HALF_BUILT: lid_ok = False; r['lidar_note'] = 'half built in April 2019'
+    if r['low'] and not old: lid_ok = False; r['lidar_note'] = 'too low for its floors (built after 2019?)'
     r['lid_ok'] = lid_ok
     rows.append(r)
 
 # ---- calibrate storey heights per category from buildings with both real floors and lidar ------------------------
 per_mid, per_top = defaultdict(list), defaultdict(list)
 for r in rows:
-    if r['fs'] and r['lid_ok'] and r['f'] >= 1:
+    if r['fs'] and r['lid_ok'] and not r['low'] and r['f'] >= 1:
         per_mid[r['cat']].append(r['lidar']['mid'] / r['f']); per_top[r['cat']].append(r['lidar']['top'] / r['f'])
 allmid = [v for vs in per_mid.values() for v in vs]; alltop = [v for vs in per_top.values() for v in vs]
 STOREY = {c: median(per_mid[c]) if len(per_mid[c]) >= 8 else median(allmid) for c in set(b['c'] for b in B)}

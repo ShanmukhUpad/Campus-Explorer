@@ -5,7 +5,7 @@ at most 3.5 x 5 m wide. Only buildings listed in facades.js with `chimneys` are 
 some), so roof machinery on other buildings isn't mistaken for chimneys.
 
 Output data/chimneys.json: {building name: [[x, z, width, depth, bottom, top] in meters above the ground at the building]}
-Usage: python tools/bake_chimneys.py data/campus.json src/facades.js data/chimneys.json
+Usage: python tools/bake_chimneys.py data/campus.json src/facades.js,src/foundfacades.js,src/housefacades.js,src/morefacades.js data/chimneys.json
 """
 import json, os, re, sys
 import numpy as np, shapely
@@ -16,7 +16,7 @@ from lidar_ept import load
 
 CELL = 0.5
 CAMPUS, SPECS, OUT = sys.argv[1:4]
-src = open(SPECS, encoding='utf8').read()
+src = '\n'.join(open(p, encoding='utf8').read() for p in SPECS.split(','))  # one or more files, comma-separated
 want = set(m[0] or m[1] for m in re.findall(r"""^  (?:'([^\n']+)'|"([^\n"]+)"): (?:kinley\(|\{[^\n]*chimneys:)""", src, re.M))
 B = [b for b in json.load(open(CAMPUS, encoding='utf8'))['buildings'] if b['n'] in want]
 P = load(); keep = P['h'] > 0; X, Z, H, C = P['x'], P['z'], P['h'], P['c']; order = np.argsort(X); xs = X[order]

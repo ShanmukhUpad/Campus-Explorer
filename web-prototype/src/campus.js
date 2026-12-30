@@ -8,6 +8,8 @@ import { buildingGeometry } from './roofs.js';
 import { LANDMARKS } from './landmarks.js';
 import { FACADES } from './facades.js';
 import { dress } from './facadekit.js';
+import { canopy, COURT } from './foundfacades.js';
+import { valleyGeometry, waterGeometry, reedGeometry, drapeLine } from './creek.js';
 import CHIMNEYS from '../data/chimneys.json';
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
@@ -78,13 +80,27 @@ const kindOf = (b) => (b.c === 'residential' && b.h >= 14 ? 1 : KIND[b.c] ?? 1);
  * One building's triangles: hand-modelled (landmarks.js), or its measured walls and roof, dressed with what a photo shows
  * (facades.js) when there is one. The added pieces go after the walls; `plain` marks wall corners that get no pattern.
  */
+/** Takes a bump out of a scanned roof where the spec models that part properly itself. to(x, y, z) gives the new height. */
+function trimRoof(base, to) {
+  const { position: p, normal: n } = base.geometry.attributes, [A, B, C] = [0, 1, 2].map(() => new THREE.Vector3());
+  for (let i = 0; i < base.roofCount; i += 3) {
+    let moved = false;
+    for (let k = i; k < i + 3; k++) { const y = p.getY(k), t = to(p.getX(k), y, p.getZ(k)); if (t !== y) { p.setY(k, t); base.top[k] = t; moved = true; } }
+    if (!moved) continue;
+    A.fromBufferAttribute(p, i); B.fromBufferAttribute(p, i + 1).sub(A); C.fromBufferAttribute(p, i + 2).sub(A); B.cross(C);
+    if (B.length() < 1e-6) continue;
+    B.normalize(); for (let k = i; k < i + 3; k++) n.setXYZ(k, B.x, B.y, B.z);
+  }
+}
+
 function buildingPart(b, roof) {
   const made = LANDMARKS[b.n]?.();
   if (made) return made;
-  const spec = FACADES[b.n], base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
+  const spec = FACADES[b.n] ?? (b.k === 'roof' ? canopy(b) : null), base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
   if (!spec) return base;
   if (spec.wall) { b.wm = spec.wall; b.ws = 'photo'; }
   if (spec.roof) b.rc = spec.roof;
+  if (spec.trimRoof) trimRoof(base, spec.trimRoof);
   const d = dress(spec, base, MAT[b.wm] ?? MAT.stucco, CHIMNEYS[b.n]), n = base.top.length, more = d.top.length;
   const g = new THREE.BufferGeometry(), old = base.geometry.attributes;
   const join = (a, extra) => { const out = new Float32Array(a.length + extra.length); out.set(a); out.set(extra, a.length); return new THREE.BufferAttribute(out, 3); };
@@ -112,7 +128,7 @@ export function setWindows(group, on) { group.userData.merged.material.userData.
 const ROOF_PAINT = [0x4d5159, 0x7d7e80, 0xc6c2b8, 0xa39782, 0xa85a3c, 0x67503f, 0x6f8f7e, 0x62778c]; // charcoal, grey, white, gravel, terracotta, brown, copper green, steel blue
 // Walls by material (wm). Several tones where a material varies; which one a building gets is only for variety.
 const WALL_PAINT = {
-  brick: [0xa0604e, 0x965747, 0xab6d58, 0x8f574b], buff: [0xcfae82, 0xc4a27a, 0xd8bd95], orange: [0xb87552], terra: [0xa3664c],
+  brick: [0xa0604e, 0x965747, 0xab6d58, 0x8f574b], buff: [0xcfae82, 0xc4a27a, 0xd8bd95], orange: [0xb87552], terra: [0xa3664c], russet: [0x8c4432],
   limestone: [0xcac2ae], sandstone: [0xb8a48e], concrete: [0xbdb8ad, 0xb0aca3], stucco: [0xdccfb6, 0xcfc2ac, 0xe0d8c8],
   wood: [0xe6e1d4, 0xd9d2bf, 0xb7bfa6, 0xadbac2, 0xd8c39a, 0xc9b8a4],
   whitepanel: [0xdde0e0], greypanel: [0x85878a], navypanel: [0x3a4155], bronzepanel: [0x7a7064], taupe: [0xa89e8f], // apartment towers (towers.js)
@@ -273,8 +289,10 @@ export function crafted(params, code, uniforms = {}, rough = '') {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    const mixed = code.includes('vMix'); // the valley of the creek: what the ground is made of, per point
+    if (mixed) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aMix; varying vec3 vMix, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMix = aMix; vUp = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vG; ${Object.keys(uniforms).map((k) => `uniform ${uniforms[k].type} ${k};`).join(' ')}
+        ${mixed ? 'varying vec3 vMix, vUp;' : ''} varying vec3 vG; ${Object.keys(uniforms).map((k) => `uniform ${uniforms[k].type} ${k};`).join(' ')}
         float gh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float gn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
@@ -305,36 +323,75 @@ function greenMap(bytes) {
   return { texture: t, half: v.getFloat32(8, true) };
 }
 
+/** Ribbon along a line of x, y, z points. `thick` adds the sides and underside of a bridge deck. */
+function ribbon3(line, width, lift, thick = 0) {
+  const pos = [], L = [], n = line.length / 3, h = width / 2;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3, dx = line[b] - line[a], dz = line[b + 2] - line[a + 2], l = Math.hypot(dx, dz) || 1;
+    const x = line[i * 3], y = line[i * 3 + 1] + lift, z = line[i * 3 + 2], ox = (-dz / l) * h, oz = (dx / l) * h;
+    L.push([[x + ox, y, z + oz], [x - ox, y, z - oz], [x - ox, y - thick, z - oz], [x + ox, y - thick, z + oz]]);
+  }
+  const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...c, ...b, ...d);
+  for (let i = 0; i + 1 < n; i++) for (let k = 0; k < (thick ? 4 : 1); k++) quad(L[i][k], L[i][(k + 1) % 4], L[i + 1][k], L[i + 1][(k + 1) % 4]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+  return g;
+}
+
+const COURT_CUT = COURT.box.map((v, i) => `vG.${i < 2 ? 'x' : 'z'} ${i % 2 ? '<' : '>'} ${v.toFixed(2)}`).join(' && ');
 /** Ground layers: base disc (paving and lawns from the aerial photo), mapped grass, water, roads, paths, rail. */
-export function buildGround(data, green) {
-  const layers = {};
+export function buildGround(data, green, creek, underPorch) {
+  const inCourt = (x, z) => x > COURT.box[0] && x < COURT.box[1] && z > COURT.box[2] && z < COURT.box[3];
+  const layers = {}, hole = { ...creek.hole, code: `${creek.hole.code} if (${COURT_CUT}) discard;` }; // the creek's valley and the library's sunken court
   const R = data.radius, map = greenMap(green);
 
   const uniforms = { uGreen: { type: 'sampler2D', value: map.texture }, uHalf: { type: 'float', value: map.half }, uLawn: { type: 'vec3', value: new THREE.Color(0x6f8f4e) } };
-  const base = new THREE.Mesh(new THREE.CircleGeometry(R, 256).rotateX(-Math.PI / 2), crafted({ color: 0xb2ada2, roughness: 1 }, `${LAWN}
+  const base = new THREE.Mesh(new THREE.CircleGeometry(R, 256).rotateX(-Math.PI / 2), crafted({ color: 0xb2ada2, roughness: 1 }, `${hole.code} ${LAWN}
     float g = texture2D(uGreen, vG.xz / (2.0 * uHalf) + 0.5).r, e = clamp(mpp * 0.35, 0.06, 0.4);
     float isLawn = smoothstep(0.5 - e, 0.5 + e, g + 0.10 * (gn(vG.xz * 0.6) - 0.5));
     vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp)));
-    diffuseColor.rgb = mix(paving, uLawn * lawnTone, isLawn);`, uniforms));
+    diffuseColor.rgb = mix(paving, uLawn * lawnTone, isLawn);`, { ...uniforms, ...hole.uniforms }));
   base.receiveShadow = true;
   base.userData.lawn = uniforms.uLawn.value;
   layers.base = base;
 
   layers.grass = flatMesh(flatShapes(data.grass, 0.05), 0xa2c487, 1);
-  const swap = (mesh, code, rough, extra = {}) => {
+  const swap = (mesh, code, rough, extra = {}, uniforms = {}) => {
     const old = mesh.material;
-    mesh.material = crafted({ color: old.color, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: old.polygonOffsetFactor, polygonOffsetUnits: old.polygonOffsetUnits, ...extra }, code, {}, rough);
+    mesh.material = crafted({ color: old.color, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: old.polygonOffsetFactor, polygonOffsetUnits: old.polygonOffsetUnits, ...extra }, code, uniforms, rough);
     old.dispose();
   };
-  swap(layers.grass, `${LAWN} diffuseColor.rgb *= lawnTone;`);
-  const water = mergeGeometries([flatShapes(data.water, 0.1),
-    ...data.streams.map((l) => ribbon(l, 5, 0.1))].filter((g) => g.attributes.position));
-  layers.water = flatMesh(water, 0x2f6474, 2);
+  swap(layers.grass, `${hole.code} ${LAWN} diffuseColor.rgb *= lawnTone;`, '', {}, hole.uniforms);
+  // The creek's valley: lawn down to the water, layered limestone where the bank is steep, reeds on the low ground.
+  const snow = { type: 'float', value: 0 }, reedy = { type: 'vec3', value: new THREE.Color(0x7f8a4a) };
+  layers.valley = new THREE.Mesh(valleyGeometry(creek), crafted({ color: 0xb2ada2, roughness: 1 }, `${LAWN}
+    vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp)));
+    diffuseColor.rgb = mix(paving, uLawn * lawnTone, smoothstep(0.4, 0.6, vMix.x + 0.10 * (gn(vG.xz * 0.6) - 0.5)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uReeds * (0.72 + 0.5 * gn(vG.xz * 1.7)), vMix.z);
+    float bend = 0.5 * gn(vG.xz * 0.35), ledge = (vG.y + bend) / 0.24, course = floor(ledge), seam = 1.0 - smoothstep(0.06, 0.2 + mpp * 2.0, min(fract(ledge), 1.0 - fract(ledge)));
+    float along = (vG.x + vG.z * 0.7 + course * 1.37) / 0.9, joint = 1.0 - smoothstep(0.03, 0.08 + mpp, min(fract(along), 1.0 - fract(along)));
+    vec3 rock = vec3(0.50, 0.475, 0.42) * (0.78 + 0.42 * gh(vec2(course, floor(along)))) * (1.0 - 0.5 * max(seam, joint * 0.7) * (1.0 - smoothstep(0.1, 0.5, mpp)));
+    float rocky = smoothstep(0.35, 0.6, vMix.y + 0.35 * (gn(vG.xz * 0.8) - 0.5));
+    diffuseColor.rgb = mix(diffuseColor.rgb, rock, rocky);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.94), uSnow * rocky * smoothstep(0.55, 0.85, normalize(vUp).y));`,
+  { uLawn: uniforms.uLawn, uReeds: reedy, uSnow: snow }));
+  layers.valley.receiveShadow = layers.valley.castShadow = true;
+  layers.reeds = new THREE.Mesh(reedGeometry(creek), new THREE.MeshStandardMaterial({ color: 0x7f8a4a, roughness: 1, side: THREE.DoubleSide }));
+  layers.reeds.receiveShadow = true;
+  layers.valley.userData.setSeason = (season) => { // spring still has last year's dry reeds between the new ones
+    snow.value = season === 3 ? 1 : 0;
+    reedy.value.setHex([0x93904e, 0x6d8440, 0xb18f55, 0xb9a077][season]); layers.reeds.material.color.copy(reedy.value).multiplyScalar(1.12);
+  };
+  const water = mergeGeometries([flatShapes(data.water, 0.1), waterGeometry(creek)].filter((g) => g.attributes.position));
+  layers.water = flatMesh(water, 0x2b4a4c, 2);
   swap(layers.water, 'diffuseColor.rgb *= 0.85 + 0.3 * gn(vG.xz * 0.05);', '', { roughness: 0.12 }); // cast resin
 
   // Roads: a pale kerb a little wider than the road goes underneath, then the asphalt. Corners are filled with discs.
-  const byType = { road: [], path: [], rail: [] }, kerbs = [];
+  const byType = { road: [], path: [], rail: [] }, kerbs = [], decks = [];
   for (const r of data.roads) {
+    if (r.t === 'path' && inCourt(r.p[0], r.p[1]) && inCourt(r.p.at(-2), r.p.at(-1))) continue; // drawn at the bottom of the court
+    const laid = r.t === 'path' && drapeLine(creek, r.p, underPorch);
+    if (laid) { for (const { line, bridge } of laid) (bridge ? decks : byType.path).push(ribbon3(line, bridge ? r.w + 0.5 : r.w, bridge ? 0.16 : 0.13, bridge ? 0.4 : 0)); continue; }
     byType[r.t].push(ribbon(r.p, r.w, 0.15), ...(r.w >= 3 && r.t !== 'rail' ? joints(r.p, r.w, 0.15) : []));
     if (r.t === 'road') kerbs.push(ribbon(r.p, r.w + 1.1, 0.12), ...joints(r.p, r.w + 1.1, 0.12));
   }
@@ -343,6 +400,7 @@ export function buildGround(data, green) {
   swap(layers.roads, 'diffuseColor.rgb *= 1.0 + 0.20 * (gn(vG.xz * 0.12) - 0.5) + 0.16 * (gn(vG.xz * 2.2) - 0.5) * (1.0 - smoothstep(0.12, 0.45, mpp));');
   layers.paths = flatMesh(mergeGeometries(byType.path), 0xd0cbc0, 6);
   swap(layers.paths, 'diffuseColor.rgb *= 1.0 + 0.12 * (gn(vG.xz * 0.3) - 0.5) + 0.14 * (gn(vG.xz * 3.7) * 0.6 + gn(vG.xz * 13.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.03, 0.2, mpp));');
+  if (decks.length) { layers.bridges = flatMesh(mergeGeometries(decks), 0xc9c2b4, 0); layers.bridges.castShadow = true; }
   if (byType.rail.length) layers.rail = flatMesh(mergeGeometries(byType.rail), 0x6d5748, 6);
 
   for (const [name, m] of Object.entries(layers)) m.name = name;
@@ -379,7 +437,7 @@ export function buildTable(radius) {
     diffuseColor.rgb *= (0.74 + 0.34 * board) * (1.0 - 0.34 * line * (0.4 + 0.6 * gn(w * vec2(0.006, 0.05))));
     diffuseColor.rgb *= 1.0 + 0.22 * (gn(w * vec2(0.05, 1.4)) - 0.5) * (1.0 - smoothstep(1.0, 4.0, mpp));
     diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.0 + mpp, abs(fract(w.y / 92.0 + 0.5) - 0.5) * 92.0));`; // joints between boards
-  const wood = crafted({ color: 0x7a4f33, roughness: 0.42 }, grain('vG.xz'));
+  const wood = crafted({ color: 0x7a4f33, roughness: 0.42 }, `if (${COURT_CUT}) discard; ${grain('vG.xz')}`); // the library's court reaches below the table top
   const R1 = radius * 1.05;
   const profile = (pts) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)).reverse(), 192);
   const top = new THREE.Mesh(profile([[0, -5], [R1 - 10, -5], [R1 - 3, -7], [R1, -12], [R1, -46], [R1 - 5, -54], [0, -54]]), wood);

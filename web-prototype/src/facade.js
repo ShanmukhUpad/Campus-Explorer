@@ -12,7 +12,7 @@
 //            the sill, packed sizes, packed style); all 0 elsewhere
 // Every pattern fades to its average tone when it gets smaller than a few pixels, so nothing shimmers far away.
 
-export const MAT = { brick: 0, terra: 0, buff: 1, orange: 2, limestone: 3, sandstone: 4, concrete: 5, wood: 6, stucco: 7, whitepanel: 5, greypanel: 5, navypanel: 5, bronzepanel: 7, taupe: 7, glass: 8, lamp: 9, flat: 20, sloped: 21 };
+export const MAT = { brick: 0, terra: 0, russet: 0, buff: 1, orange: 2, limestone: 3, sandstone: 4, concrete: 5, wood: 6, stucco: 7, whitepanel: 5, greypanel: 5, navypanel: 5, bronzepanel: 7, taupe: 7, glass: 8, lamp: 9, flat: 20, sloped: 21 };
 
 const VARYINGS = /* glsl */`
   varying vec3 vPosM; varying vec4 vBuild; varying vec3 vWallM; varying float vUp;
