@@ -318,10 +318,10 @@
   "page": "https://commons.wikimedia.org/wiki/File:Weston_Hall_(1).jpg"
  },
  "Carr Hall": {
-  "title": "Carr Hall.jpg",
-  "by": "Mahir256",
-  "lic": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Carr_Hall.jpg"
+  "title": "Pennsylvania Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
  },
  "Sherman Hall": {
   "title": "Sherman Hall (1).jpg",
@@ -568,6 +568,12 @@
   "by": "Gilbane Development Company",
   "lic": "looked at only, not copied",
   "page": "https://www.gilbaneco.com/projects/octave/"
+ },
+ "316 Healey": {
+  "title": "Picture of the design supplied by the user; facts from the builder",
+  "by": "Wells & Wells, Mode 3 Architecture",
+  "lic": "looked at only, not copied",
+  "page": "https://www.wellsandwells.com/316ehealey"
  },
  "Icon": {
   "title": "ICON",
@@ -1457,5 +1463,197 @@
   "by": "College of Liberal Arts & Sciences, University of Illinois",
   "lic": "looked at only, not copied",
   "page": "https://las.illinois.edu/news/2023-05-04/making-campus-green-spot-more-interactive-and-even-greener"
+ },
+ "Illinois Street Residence Halls (ISR)": {
+  "title": "Illinois Street Residential Dining + Student Center",
+  "by": "Booth Hansen; University Housing",
+  "lic": "looked at only, not copied",
+  "page": "https://www.boothhansen.com/project/illinois-street-residential-dining-student-center"
+ },
+ "Activities and Recreation Center": {
+  "title": "Main entrance (picture sent in for this project)",
+  "by": "photographer unknown",
+  "lic": "looked at only, not copied",
+  "page": "https://campusrec.illinois.edu/"
+ },
+ "@-765,677": {
+  "title": "Covered walk of the ARC (picture sent in for this project)",
+  "by": "photographer unknown",
+  "lic": "looked at only, not copied",
+  "page": "https://campusrec.illinois.edu/"
+ },
+ "Oglesby Hall": {
+  "title": "Florida Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
+ },
+ "Trelease Hall": {
+  "title": "Florida Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
+ },
+ "@556,937": {
+  "title": "Florida Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
+ },
+ "Saunders Hall": {
+  "title": "Pennsylvania Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
+ },
+ "Babcock Hall": {
+  "title": "Pennsylvania Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
+ },
+ "Blaisdell Hall": {
+  "title": "Pennsylvania Avenue Residence Halls",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/farpar/"
+ },
+ "@554,799": {
+  "title": "Pennsylvania Avenue Residence Halls",
+  "by": "University Housing",
+  "lic": "looked at only, not copied",
+  "page": "https://housing.illinois.edu/living-communities/halls/par"
+ },
+ "Wassaja Hall": {
+  "title": "Wassaja Residence Hall",
+  "by": "Mackey Mitchell Architects, University Housing",
+  "lic": "looked at only, not copied",
+  "page": "https://www.mackeymitchell.com/projects/wassaja-hall-2/"
+ },
+ "Bousfield Hall": {
+  "title": "Bousfield Residence Hall",
+  "by": "Mackey Mitchell Architects, FGM Architects",
+  "lic": "looked at only, not copied",
+  "page": "https://www.mackeymitchell.com/projects/bousfield-hall/"
+ },
+ "Hopkins Hall": {
+  "title": "The \"Six Pack\" halls (same design)",
+  "by": "UIHistories Project, University of Illinois Library",
+  "lic": "looked at only, not copied",
+  "page": "https://uihistories.library.illinois.edu/virtualtour/residencehalls/6pac/"
+ },
+ "State Farm Center": {
+  "title": "State Farm Center (Assembly Hall)",
+  "by": "Wikimedia Commons; UIHistories Project",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:StateFarmCenter.jpg"
+ },
+ "@-843,951": {
+  "title": "Memorial Stadium from the north-west; aerial view",
+  "by": "Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:MemorialStadiumIllinois.jpg"
+ },
+ "Henry Dale & Betty Smith Football Center": {
+  "title": "Smith Football Center",
+  "by": "Clayco; Petry-Kuhne",
+  "lic": "looked at only, not copied",
+  "page": "https://claycorp.com/project/the-henry-dale-and-betty-smith-football-center"
+ },
+ "Ubben Basketball Complex": {
+  "title": "Ubben Basketball Complex",
+  "by": "HNTB",
+  "lic": "looked at only, not copied",
+  "page": "https://www.hntb.com/designer/raising-the-standard-ubben-basketball-complex/"
+ },
+ "@259,1516": {
+  "title": "Experimental dairy round barns",
+  "by": "Wikimedia Commons; College of Veterinary Medicine",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Barn2_4359.jpg"
+ },
+ "@315,1497": {
+  "title": "Experimental dairy round barns",
+  "by": "Wikimedia Commons; College of Veterinary Medicine",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Barn2_4359.jpg"
+ },
+ "@196,1498": {
+  "title": "Experimental dairy round barns",
+  "by": "Wikimedia Commons; College of Veterinary Medicine",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:University_of_Illinois_Experimental_Dairy_Farm_Historic_District_03.jpg"
+ },
+ "Champaign Public Library": {
+  "title": "Champaign Public Library",
+  "by": "Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Champaign_Public_Library.jpg"
+ },
+ "Illinois Terminal": {
+  "title": "Illinois Terminal",
+  "by": "Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Illinois_Terminal_Champaign_Illinois.jpg"
+ },
+ "NCSA Petascale Computing Facility": {
+  "title": "NCSA Petascale Computing Facility",
+  "by": "Gensler",
+  "lic": "looked at only, not copied",
+  "page": "https://www.gensler.com/projects/university-of-illinois-ncsa-petascale-computing-facility"
+ },
+ "iHotel & Conference Center": {
+  "title": "iHotel & Conference Center",
+  "by": "Research Park at the University of Illinois",
+  "lic": "looked at only, not copied",
+  "page": "https://researchpark.illinois.edu/locate-here/"
+ },
+ "EnterpriseWorks": {
+  "title": "EnterpriseWorks",
+  "by": "Research Park at the University of Illinois",
+  "lic": "looked at only, not copied",
+  "page": "https://researchpark.illinois.edu/locate-here/"
+ },
+ "Atkins Building": {
+  "title": "Atkins Building, both long sides",
+  "by": "Research Park; Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://researchpark.illinois.edu/locate-here/"
+ },
+ "Huntington Tower": {
+  "title": "Seen behind the Champaign Public Library",
+  "by": "Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Champaign_Public_Library_4079.jpg"
+ },
+ "The Inman": {
+  "title": "Inman Hotel; east side from the aerial photo",
+  "by": "Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Inman_Hotel_Champaign_Illinois_4195.jpg"
+ },
+ "Pacifica on Green": {
+  "title": "Pacifica on Green",
+  "by": "University Living",
+  "lic": "looked at only, not copied",
+  "page": "https://www.universityliving.com/united-states/champaign/property/pacifica-on-green"
+ },
+ "Bielfeldt Athletic Administration Building": {
+  "title": "Bielfeldt Athletic Administration Building",
+  "by": "University of Illinois Athletics",
+  "lic": "looked at only, not copied",
+  "page": "https://fightingillini.com/sports/2015/6/30/GEN_0630154135"
+ },
+ "Demirjian Indoor Golf Facility": {
+  "title": "J.G. Demirjian Indoor Golf Facility",
+  "by": "The Daily Illini",
+  "lic": "looked at only, not copied",
+  "page": "https://dailyillini.com/?p=224495"
+ },
+ "@-1200,-927": {
+  "title": "Illinois Terminal",
+  "by": "Wikimedia Commons",
+  "lic": "looked at only, not copied",
+  "page": "https://commons.wikimedia.org/wiki/File:Illinois_Terminal_Champaign_Illinois.jpg"
  }
 }

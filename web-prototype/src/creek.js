@@ -1,4 +1,5 @@
 // The valley of Boneyard Creek: real depths from the lidar scan (tools/bake_creek.py). The rest of the model's ground is flat.
+// Other sunken places come in the same form (tools/bake_hollows.py).
 // Drawn in 12 m blocks; the flat ground leaves those blocks out (see `hole`), and paths and trees ask `dip` how far to go down.
 
 import * as THREE from 'three';
@@ -6,12 +7,20 @@ import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 
 const NONE = 32767;
 
-export function readCreek(bytes) {
+/** Adds the blocks of one file to `map`. */
+function readBlocks(bytes, map) {
   const raw = gunzipSync(bytes), v = new DataView(raw.buffer, raw.byteOffset), n = v.getUint32(4, true);
-  const { cell, block, blocks } = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + n))), N = block * block, map = new Map();
+  const { cell, block, blocks, unit = 100 } = JSON.parse(new TextDecoder().decode(raw.subarray(8, 8 + n))), N = block * block;
   let o = 8 + n;
   const take = (T, bytesEach) => { const a = new T(raw.slice(o, o + N * bytesEach).buffer); o += N * bytesEach; return a; };
-  for (const [i, j] of blocks) map.set(`${i},${j}`, { i, j, dip: take(Int16Array, 2), water: take(Int16Array, 2), lawn: take(Uint8Array, 1), stone: take(Uint8Array, 1), reeds: take(Uint8Array, 1) });
+  for (const [i, j] of blocks) map.set(`${i},${j}`, { i, j, dip: Float32Array.from(take(Int16Array, 2), (d) => (d * 100) / unit), water: take(Int16Array, 2), lawn: take(Uint8Array, 1), stone: take(Uint8Array, 1), reeds: take(Uint8Array, 1) });
+  return { cell, block };
+}
+
+export function readCreek(...files) {
+  const map = new Map(); let cell, block;
+  for (const bytes of files) ({ cell, block } = readBlocks(bytes, map)); // both files use the same grid
+  const blocks = [...map.values()].map((k) => [k.i, k.j]);
   /** Value of a grid point (a, b count cells from the middle of campus); `none` outside the blocks. */
   const at = (key, a, b, none = 0) => {
     const i = Math.floor(a / block), j = Math.floor(b / block), k = map.get(`${i},${j}`);
@@ -23,10 +32,11 @@ export function readCreek(bytes) {
     return ((at('dip', a, b) * (1 - u) + at('dip', a + 1, b) * u) * (1 - w) + (at('dip', a, b + 1) * (1 - u) + at('dip', a + 1, b + 1) * u) * w) / 100;
   };
   // Which blocks to leave out of the flat ground, as a tiny picture the ground shaders look up.
-  const size = cell * block, half = Math.ceil(1030 / size), wide = half * 2, px = new Uint8Array(wide * wide);
-  for (const [i, j] of blocks) px[(j + half) * wide + i + half] = 255;
-  const texture = new THREE.DataTexture(px, wide, wide, THREE.RedFormat); texture.needsUpdate = true; // nearest: no blending
-  const hole = { uniforms: { uHole: { type: 'sampler2D', value: texture } }, code: `if (texture2D(uHole, vG.xz / ${(wide * size).toFixed(1)} + 0.5).r > 0.5) discard;` };
+  const size = cell * block, least = (k) => Math.min(...blocks.map((b) => b[k])) - 1, most = (k) => Math.max(...blocks.map((b) => b[k])) + 1; // one empty block around them all
+  const i0 = least(0), j0 = least(1), wide = most(0) - i0 + 1, deep = most(1) - j0 + 1, px = new Uint8Array(wide * deep);
+  for (const [i, j] of blocks) px[(j - j0) * wide + i - i0] = 255;
+  const texture = new THREE.DataTexture(px, wide, deep, THREE.RedFormat); texture.unpackAlignment = 1; texture.needsUpdate = true; // nearest: no blending
+  const hole = { uniforms: { uHole: { type: 'sampler2D', value: texture } }, code: `if (texture2D(uHole, (vG.xz - vec2(${(i0 * size).toFixed(1)}, ${(j0 * size).toFixed(1)})) / vec2(${(wide * size).toFixed(1)}, ${(deep * size).toFixed(1)})).r > 0.5) discard;` };
   return { cell, block, blocks: map, at, dip, hole };
 }
 

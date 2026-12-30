@@ -28,10 +28,11 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 from sklearn.ensemble import HistGradientBoostingClassifier
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lidar_ept import load, LAT, LON, KX, KY, R
+from lidar_ept import blocks, load
+from area import EDGE, FH, FW, FX0, FZ0, PHOTO, bbox, inside as within, to_m
 
 CAMPUS, OUT = sys.argv[1:3]
-SPECIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache', 'osm_trees_species.json')
+SPECIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache', 'osm_trees.json')
 GROUPS = ['unknown', 'maple', 'oak', 'elm', 'ginkgo', 'honeylocust', 'tulip', 'conifer', 'flowering', 'other']
 GENUS = {'Acer': 1, 'Quercus': 2, 'Ulmus': 3, 'Zelkova': 3, 'Celtis': 3, 'Ginkgo': 4, 'Gleditsia': 5, 'Gymnocladus': 5,
          'Liriodendron': 6, 'Pinus': 7, 'Picea': 7, 'Abies': 7, 'Tsuga': 7, 'Juniperus': 7, 'Thuja': 7, 'Taxus': 7,
@@ -41,7 +42,7 @@ GENUS = {'Acer': 1, 'Quercus': 2, 'Ulmus': 3, 'Zelkova': 3, 'Celtis': 3, 'Ginkgo
 
 def osm_trees():
     if not os.path.exists(SPECIES):
-        q = f'[out:json][timeout:60];node["natural"="tree"](around:{R:.0f},{LAT},{LON});out;'
+        w, s, e, n = bbox(); q = f'[out:json][timeout:60][bbox:{s},{w},{n},{e}];node["natural"="tree"];out;'
         r = requests.post('https://overpass-api.de/api/interpreter', data={'data': q}, headers={'User-Agent': 'campus-table-prototype'}, timeout=90)
         r.raise_for_status()
         json.dump([[e['lon'], e['lat'], e['tags']] for e in r.json()['elements']], open(SPECIES, 'w'))
@@ -49,34 +50,35 @@ def osm_trees():
     for lon, lat, t in json.load(open(SPECIES)):
         g = (t.get('genus') or t.get('species') or '').split(' ')[0]
         k = GENUS.get(g, 9 if g else 7 if t.get('leaf_type') == 'needleleaved' else 0)
-        out.append(((lon - LON) * KX, -(lat - LAT) * KY, k))
+        out.append((*to_m(lon, lat), k))
     return np.array(out)
 
 
-P = load(); x, z, h, c = P['x'], P['z'], P['h'], P['c']
-E = R + 20; n = int(2 * E)
-cell = lambda m, s: (((z[m] + E) / s).astype(int).clip(0, int(n / s) - 1), ((x[m] + E) / s).astype(int).clip(0, int(n / s) - 1))
-i, j = cell(c == 2, 2); N = n // 2; k = i * N + j
-s, q = np.bincount(k, h[c == 2], N * N), np.bincount(k, minlength=N * N)
-g = np.where(q > 0, s / np.maximum(q, 1), np.nan).reshape(N, N)
+M, n = int(FH), int(FW)  # rows (north to south) and columns of 1 m cells, starting at FX0, FZ0
+s, q, can, cnt = np.zeros(M * n // 4), np.zeros(M * n // 4), np.full(M * n, -1e9), np.zeros(M * n)
+for box in blocks(500, EDGE):
+    P = load(box, 'xzhc'); x, z, h, c = P['x'], P['z'], P['h'], P['c']
+    def cell(m, s): return ((z[m] - FZ0) / s).astype(int).clip(0, M // s - 1) * (n // s) + ((x[m] - FX0) / s).astype(int).clip(0, n // s - 1)
+    k = cell(c == 2, 2); s += np.bincount(k, h[c == 2], len(s)); q += np.bincount(k, minlength=len(s))
+    m = (c == 4) | (c == 5); k = cell(m, 1); np.maximum.at(can, k, h[m]); cnt += np.bincount(k, minlength=M * n)
+g = np.where(q > 0, s / np.maximum(q, 1), np.nan).reshape(M // 2, n // 2)
 g = g[tuple(ndimage.distance_transform_edt(np.isnan(g), return_distances=False, return_indices=True))]
 g = np.kron(ndimage.gaussian_filter(g, 1), np.ones((2, 2)))
-m = (c == 4) | (c == 5); i, j = cell(m, 1)
-can = np.full(n * n, -1e9); np.maximum.at(can, i * n + j, h[m]); can = can.reshape(n, n) - g
+can = can.reshape(M, n) - g
 can[can < 0] = 0; can = np.where(can > 42, 0, can)  # above any local tree: cranes, birds
-gx, gz = np.meshgrid(np.arange(n) + .5 - E, np.arange(n) + .5 - E)
+gx, gz = np.meshgrid(np.arange(n) + .5 + FX0, np.arange(M) + .5 + FZ0)
 poly = lambda r: Polygon(list(zip(r[0][0::2], r[0][1::2]))).buffer(0)
 B = unary_union([poly(b['r']) for b in json.load(open(CAMPUS, encoding='utf8'))['buildings']]).buffer(1.2); shapely.prepare(B)
 veg = can > 2; can[veg] = np.where(shapely.contains_xy(B, gx[veg], gz[veg]), 0, can[veg])
 can = np.minimum(can, ndimage.grey_opening(can, size=(2, 2)) + 1.5)  # a real crown is wider than one cell
-cnt = ndimage.uniform_filter(np.bincount(i * n + j, minlength=n * n).reshape(n, n).astype(float), 3) * 9
+cnt = ndimage.uniform_filter(cnt.reshape(M, n), 3) * 9
 can[cnt < 6] = 0
 sm = ndimage.gaussian_filter(can, 1.0)
 
-peak = np.zeros((n, n), bool)
+peak = np.zeros((M, n), bool)
 for lo, hi, w in ((3.5, 9, 5), (9, 15, 7), (15, 50, 9)):  # taller trees have wider crowns
     peak |= (sm >= lo) & (sm < hi) & (sm == ndimage.maximum_filter(sm, size=w))
-peak &= np.hypot(gx, gz) < R - 3
+peak &= within(gx, gz, 3)
 pi, pj = np.nonzero(peak); T = np.c_[gx[pi, pj], gz[pi, pj]]
 H = ndimage.maximum_filter(can, 3)[pi, pj]
 cells = np.nonzero(can > 2); C = np.c_[gx[cells], gz[cells]]
@@ -88,9 +90,9 @@ rad = np.clip(rad, 0.17 * H + 0.6, 0.42 * H + 1.2)
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache')
 def crowns_in(year, dx, dz):
     """Probability per 1 m cell that the photo shows a tree crown. dx, dz: how far the photo sits off the map (m)."""
-    img = np.load(os.path.join(CACHE, f'naip{year}', 'img.npz'))['img'].astype(np.float32); k = img.shape[0] / 2040
+    img = np.load(os.path.join(CACHE, 'photo', f'{year}.npy')).astype(np.float32); k = 1 / PHOTO[year]
     fine = [ndimage.gaussian_filter(img[..., b], 0.35 * k) for b in range(4)]
-    lum = sum(fine[:3]); a = (np.arange(n) + .5 - E + 1020) * k - .5; at = np.meshgrid(a + dz * k, a + dx * k, indexing='ij')
+    del img; lum = sum(fine[:3]); at = np.meshgrid((np.arange(M) + .5 + dz) * k - .5, (np.arange(n) + .5 + dx) * k - .5, indexing='ij')
     grab = lambda q: ndimage.map_coordinates(q, at, order=1, mode='nearest')
     f = [grab(q) for q in fine] + [grab(np.abs(lum - ndimage.uniform_filter(lum, int(2 * k)))), grab(ndimage.generic_gradient_magnitude(lum, ndimage.sobel))]
     red, green, blue, nir = f[:4]; tot = red + green + blue + 1
@@ -98,15 +100,15 @@ def crowns_in(year, dx, dz):
     f += [ndimage.gaussian_filter(q, s) for s in (1.5, 4) for q in (f[0], f[1], f[3], f[4], f[5], f[6], f[7])]
     X = np.stack(f, -1).reshape(-1, len(f)).astype(np.float32)
     truth = (sm > 4).ravel(); clear = ((sm > 4) | (ndimage.maximum_filter(can, 5) < 2)).ravel()  # skip the fuzzy crown edges
-    fold = ((np.floor(gx / 170) + np.floor(gz / 170)) % 2).astype(int).ravel(); inside = (np.hypot(gx, gz) < R).ravel()
-    P, rng = np.zeros(n * n, np.float32), np.random.default_rng(1)
+    fold = ((np.floor(gx / 170) + np.floor(gz / 170)) % 2).astype(int).ravel(); inside = within(gx, gz).ravel()
+    P, rng = np.zeros(M * n, np.float32), np.random.default_rng(1)
     for q in (0, 1):
         t = np.nonzero(clear & inside & (fold != q))[0]
-        t = np.concatenate([rng.choice(t[truth[t] == v], 40000) for v in (True, False)])
+        t = np.concatenate([rng.choice(t[truth[t] == v], 60000) for v in (True, False)])
         P[fold == q] = HistGradientBoostingClassifier(max_iter=120, random_state=1).fit(X[t], truth[t]).predict_proba(X[fold == q])[:, 1]
     ok = clear & inside
     print(f'{year}: right on {100 * ((P > .5) == truth)[ok].mean():.0f}% of cells it never trained on; crowns {100 * (P > .5)[ok & truth].mean():.0f}%, no crown {100 * (P < .5)[ok & ~truth].mean():.0f}%')
-    return P.reshape(n, n)
+    return P.reshape(M, n)
 
 def score(P, T, rad):
     """Mean crown probability inside each tree's crown, best of small shifts (tall things lean in aerial photos)."""
@@ -114,7 +116,7 @@ def score(P, T, rad):
     for sx in (-2, 0, 2):
         for sz in (-2, 0, 2):
             px = T[:, :1] + sx + np.outer(rad, q * np.cos(a)); pz = T[:, 1:] + sz + np.outer(rad, q * np.sin(a))
-            best = np.maximum(best, P[(pz + E).astype(int).clip(0, n - 1), (px + E).astype(int).clip(0, n - 1)].mean(1) - 0.02 * (abs(sx) + abs(sz)))
+            best = np.maximum(best, P[(pz - FZ0).astype(int).clip(0, M - 1), (px - FX0).astype(int).clip(0, n - 1)].mean(1) - 0.02 * (abs(sx) + abs(sz)))
     return best
 
 seen = [crowns_in(2023, 0, 0.6), crowns_in(2025, -2.4, 0.6)]
@@ -133,8 +135,8 @@ grp = np.zeros(len(T), int)
 d, near = cKDTree(T).query(O[:, :2]); hit = d < 4
 for a in np.nonzero(hit)[0][np.argsort(-d[hit])]:
     if O[a, 2]: grp[near[a]] = int(O[a, 2])
-extra = O[~hit]; ij = ((extra[:, 1] + E).astype(int).clip(0, n - 1), (extra[:, 0] + E).astype(int).clip(0, n - 1))
-eh = ndimage.maximum_filter(can, 5)[ij]; keep = (eh > 2) & (np.hypot(extra[:, 0], extra[:, 1]) < R - 3) & ~shapely.contains_xy(B, extra[:, 0], extra[:, 1])
+extra = O[~hit]; ij = ((extra[:, 1] - FZ0).astype(int).clip(0, M - 1), (extra[:, 0] - FX0).astype(int).clip(0, n - 1))
+eh = ndimage.maximum_filter(can, 5)[ij]; keep = (eh > 2) & within(extra[:, 0], extra[:, 1], 3) & ~shapely.contains_xy(B, extra[:, 0], extra[:, 1])
 d, w = cKDTree(T).query(extra[:, :2]); keep &= d > 0.9 * rad[w]
 for P in seen: keep &= score(P, extra[:, :2], np.full(len(extra), 1.5)) > 0.5
 eh = eh.clip(2.5, 9)[keep]; extra = extra[keep]

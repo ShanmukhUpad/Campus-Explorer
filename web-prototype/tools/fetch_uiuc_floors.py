@@ -8,18 +8,16 @@ Ownership (Owned / Leased / P3) and status come from the F&S building list (fs.i
 A leased entry may cover only the floors the University rents inside someone else's building.
 
 Output: data/uiuc_floors.json = [{"id": "0067", "name": "...", "lat", "lon", "x", "z", "year", "addr", "own", "status",
-         "floors": [["00", "Basement"], ["01", "First"], ...]}, ...] for buildings within 1.25 km.
+         "floors": [["00", "Basement"], ["01", "First"], ...]}, ...] for buildings in the model or up to 400 m past its edge.
 x, z are meters around the Main Quad (same projection as bake_campus.py).
 
 Usage: python tools/fetch_uiuc_floors.py data/uiuc_floors.json
 """
-import json, math, re, sys, urllib.parse as up
+import json, re, sys, urllib.parse as up
 import requests
+from area import inside, to_m
 
 OUT = sys.argv[1]
-LAT, LON = 40.1074, -88.2272
-KX = math.cos(math.radians(LAT)) * 111320.0
-KY = 110540.0
 HOST = 'https://facilityaccessmaps.fs.illinois.edu'
 PAGE = '/archibus/schema/ab-products/essential/workplace/index.html'
 
@@ -68,12 +66,12 @@ out = []
 for b in bl:
     try: lat, lon = float(b['bl.lat']), float(b['bl.lon'])
     except (KeyError, ValueError): continue
-    x, z = (lon - LON) * KX, -(lat - LAT) * KY
-    if math.hypot(x, z) > 1250: continue
+    x, z = to_m(lon, lat)
+    if not inside(x, z, -400): continue
     out.append({'id': b['bl.bl_id'], 'name': b.get('bl.name'), 'lat': lat, 'lon': lon, 'x': round(x, 1), 'z': round(z, 1),
                 'year': b.get('bl.date_bl') or None, 'addr': b.get('bl.address1') or None,
                 'own': owner.get(b['bl.bl_id'], (None, None))[0], 'status': owner.get(b['bl.bl_id'], (None, None))[1],
                 'floors': sorted(floors.get(b['bl.bl_id'], []))})
 json.dump(out, open(OUT, 'w'), indent=0, separators=(',', ':'))
-print(len(bl), 'University buildings,', len(fl), 'floor records;', len(out), 'within 1.25 km,',
+print(len(bl), 'University buildings,', len(fl), 'floor records;', len(out), 'near the model,',
       sum(bool(b['floors']) for b in out), 'with floors;', 'ownership:', dict(__import__('collections').Counter(b['own'] for b in out)))

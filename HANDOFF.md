@@ -1,6 +1,6 @@
 # Handoff: UIUC Campus Explorer (web prototype)
 
-Where things stand as of 2026-12-29, and what to do next. Start here when picking this up in a new session.
+Where things stand as of 2026-12-30, and what to do next. Start here when picking this up in a new session.
 
 ## What it is
 
@@ -11,6 +11,27 @@ materials, a walnut table). An optional Realistic view streams Google Photoreali
 - Live demo: https://shanmukhupad.github.io/Campus-Explorer/ (the capitals matter; GitHub Pages URLs are case-sensitive)
 - Repo: https://github.com/ShanmukhUpad/Campus-Explorer (local folder is still named `Campus-XR-Planning-Table`)
 - Linked from the CV resume and the portfolio site's Projects section (image: `Personal_Website/public/projects/campus-explorer.webp`)
+
+## Newest work (2026-12-30, not committed yet)
+
+Read this first; older sections below describe the 1 km circle (1,072 buildings) that this replaced.
+- **Rectangle instead of a circle.** Edges are in `web-prototype/tools/area.py` (x -1650..700, z -1000..2630 m). 1,814 mapped buildings plus 316 Healey.
+  The user's east corners put the edge on Lincoln Avenue, so 331 buildings east of it dropped out, 4 of them with fronts (the `EAST` list in
+  `check_facades.mjs`). Their fronts are kept in the code; moving `X1` and rebaking brings them back.
+- **Fronts** for ARC, FAR, PAR, Six Pack, the stadium, State Farm Center, round barns, Research Park, downtown: `southfacades.js`, `venues.js`. 276 in all.
+  A front can be filed under `@x,z` (rounded first corner of the outline) when a building has no name of its own.
+  About 139 named buildings are still plain because no usable photo turned up (Vet Med Basic Sciences, Atkins Tennis Center, Oak Street Library, ...).
+- **316 Healey** (`newbuildings.js`) is new. The user wanted it to replace two houses; 505 and 507 South Fourth still stand in the 2025 aerial photo, so they were kept.
+- **Selection** is an orange line around the building (`outline.js`), no longer an orange fill.
+- **Planning tool** (`src/plan/`), **hands and Wii Remote** (`src/input/`): see the README table. Rules: a building that changes height or footprint becomes a
+  plain "proposal" block; no traffic forecast; Urbana says "zoning not checked"; photo and point views always show today. No AR and no webcam picture.
+  Hand control was tested with made-up movements and a photo of a hand, the Wii Remote with sample reports: neither with the real thing yet.
+- **Floors** for University buildings in the new area: the list of the old area is used, because the Facilities & Services server gave no answer on
+  2026-12-30. Rerun `fetch_uiuc_floors.py`, then `enrich_buildings.py`, when it is back.
+- **Speed**: the frame draws about a third more triangles than the live version. Timings on that day were spoilt by other programs using the
+  graphics chip; best cases were alike. Measure again on an idle machine.
+- LOOK entries with a flat paint ('silver', 'copper', 'metal') can't show windows: put 'panel' or 'smooth' behind glass. On bent walls use `box`, not `patch`.
+- All five `tools/check_*.mjs` must report 0 problems.
 
 ## Layout
 

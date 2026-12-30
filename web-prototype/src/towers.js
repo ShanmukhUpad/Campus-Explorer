@@ -92,7 +92,30 @@ function iconSide(f) {
   for (let k = 0; k < 4; k++) f.row(4.9 + k * 3.35, 1.9, 1.5, 3.4, '2x2 dark bare', o); f.box(-f.L / 2, f.L / 2, 21, 21.5, 0, 0.9, 'dkgrey');
 }
 
+/** One side of 316 Healey: dark brick below, green siding above. bays = white bays that rise through the eaves: [[middle, width, windows]]. */
+function healey(f, bays = [], wins = [], low = wins) {
+  const h = f.L / 2, W = 1.35, H = 1.8, Y = [0.75, 4.0, 7.05], pane = '2x2 dark bare';
+  f.patch(-h, h, 0, 3.25, 'umber', 0.04).patch(-h, h, 3.25, 9.4, 'olive', 0.04).box(-h, h, 3.2, 3.36, 0, 0.12, 'dark');
+  for (const [u, w = W] of low) f.win(u, Y[0], w, H, pane, 0.08, 'umber');
+  for (const [u, w = W] of wins) for (const y of Y.slice(1)) f.win(u, y, w, H, pane, 0.08, 'olive');
+  for (const [u, w, at] of bays) {
+    f.box(u - w / 2, u + w / 2, 0, 6.3, 0, 0.6, 'umber').box(u - w / 2, u + w / 2, 6.3, 10.75, -3.4, 0.6, 'batten').box(u - w / 2 - 0.5, u + w / 2 + 0.5, 10.75, 10.98, -4.2, 1.15, 'darkroof');
+    for (const a of at) { f.win(u + a, Y[0], 1.15, H, '1x2 dark sill', 0.64, 'umber').win(u + a, Y[1], 1.15, H, '1x2 dark sill', 0.64, 'umber').win(u + a, Y[2], 1.15, H, '1x2 dark bare', 0.64, 'batten'); }
+  }
+}
+
 export const TOWERS = {
+  // Drawn from the picture of the design that the user supplied; the sides it does not show get the same walls without windows.
+  '316 Healey': { wall: 'wood', cornice: [0.22, 0.6, 'darkroof'], faces: {
+    'S#0': (f) => { // Healey Street: two white bays, the entrance between them under a flat canopy
+      const ends = [[-14.4], [-10.3], [10.3], [14.4]];
+      healey(f, [[-6, 4.2, [0]], [6, 4.2, [0]]], [...ends, [-2.6], [2.6]], [...ends, [2.4]]);
+      f.box(-3.9, 3.9, 3.0, 3.3, 0, 1.7, 'dark').patch(-3.4, 1.0, 0, 3.0, 'dark', 0.06).win(-1.2, 0.05, 1.9, 2.4, '2x1 dark door bare', 0.1, 'dark');
+    },
+    'E#0': (f) => healey(f, [[0.3, 5, [-1.25, 1.25]]], [[-6, 2.4], [6.2, 1.7]]), // Fourth Street
+    'N#0 W#0': (f) => healey(f),
+  } },
+
   'HERE Champaign': { wall: 'whitepanel', faces: {
     'S#0': (f) => { // Green Street: glazed corner on the right, tower above
       patchwork(f, -25.4, f.L / 2, 14.4); glaze(f, 4, f.L / 2, 4.6, 14.0, 6, '4x4 grey blue bare', 'greyp'); glaze(f, -26, 4, 0.4, 4.0, 8, '3x2 grey blue bare', 'greyp'); glaze(f, 4, f.L / 2, 0.3, 4.0, 6, '3x2 grey blue bare', 'greyp');

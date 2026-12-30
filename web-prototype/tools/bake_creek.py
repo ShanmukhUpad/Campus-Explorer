@@ -21,26 +21,31 @@ import shapely
 from shapely.geometry import LineString, Polygon, Point, box
 from shapely.ops import linemerge, unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lidar_ept import load
+from area import inside as within
+from ground_map import read
+from lidar_ept import blocks, load
 
 CELL, BLOCK, REACH, OPEN = 0.75, 16, 24.0, 1.5
 # The terrace of Engineering Hall is built by src/porch.js (same place as here); the ground below it is taken from beside it.
 PORCH = unary_union([Point(18.1, -420.3).buffer(9.25, 64).intersection(box(0, -440, 40, -420.2))])
 FLOOR = -1.0  # level of the terrace floor below the walk, as measured; also in src/porch.js
 YARD = box(-14, -432, 52, -410.7)  # between the creek and the building: the terrace lies a stair below the walk
-D = json.load(open(sys.argv[1]))
+D = json.load(open(sys.argv[1], encoding='utf8'))
 pts = lambda f: np.array(f, float).reshape(-1, 2)
-P = load(); g = (P['c'] == 2) & (np.hypot(P['x'], P['z']) < 1015)
-gx, gz, gh = (P[k][g].astype(float) for k in ('x', 'z', 'h')); near = cKDTree(np.c_[gx, gz])
 
 # ---- where is the creek open? ----
 line = linemerge([LineString(pts(s)) for s in D['streams'] if len(s) >= 4]); lines = list(getattr(line, 'geoms', [line]))
+beside = unary_union(lines).buffer(60); shapely.prepare(beside); got = []  # ground points near a stream only
+for b in blocks(500, 15):
+    if not beside.intersects(box(*b)): continue
+    P = load(b, 'xzhc'); g = np.nonzero(P['c'] == 2)[0]; g = g[shapely.contains_xy(beside, P['x'][g], P['z'][g])]; got.append([P[k][g].astype(float) for k in 'xzh'])
+gx, gz, gh = (np.concatenate(v) for v in zip(*got)); near = cKDTree(np.c_[gx, gz])
 S, W = [], []
 for l in lines:
     st = [l.interpolate(t) for t in np.arange(0, l.length, 3.0)]; q = np.array([[p.x, p.y] for p in st])
     low, land = np.full(len(q), np.nan), np.full(len(q), np.nan)
     for i, p in enumerate(q):
-        if np.hypot(*p) > 995: continue
+        if not within(*p, 5): continue
         a, b = near.query_ball_point(p, 7), near.query_ball_point(p, REACH)
         if len(a) > 8: low[i], land[i] = np.percentile(gh[a], 3), np.percentile(gh[b], 75)
     ok = np.nan_to_num(land - low) > OPEN
@@ -58,7 +63,7 @@ X, Z = np.meshgrid(x0 + np.arange(nx) * CELL, z0 + np.arange(nz) * CELL); dist, 
 dist = dist.reshape(X.shape); level = np.r_[W, np.nan][st].reshape(X.shape); band = np.isfinite(dist)
 solid = unary_union([Polygon(pts(r)).buffer(1.1) for b in D['buildings'] for r in b['r'][:1]] + [LineString(pts(r['p'])).buffer(r['w'] / 2 + 0.6, cap_style='flat') for r in D['roads'] if r['t'] != 'path' and len(r['p']) >= 4])
 shapely.prepare(solid)
-inside = np.zeros_like(band); inside[band] = ~shapely.contains_xy(solid, X[band], Z[band]); inside &= ((dist < REACH) | shapely.contains_xy(YARD, X, Z)) & (np.hypot(X, Z) < 990)
+inside = np.zeros_like(band); inside[band] = ~shapely.contains_xy(solid, X[band], Z[band]); inside &= ((dist < REACH) | shapely.contains_xy(YARD, X, Z)) & within(X, Z, 10)
 sel = stations.query(np.c_[gx, gz], distance_upper_bound=48)[0] < 1e9
 H = np.full(X.shape, np.nan); H[band] = LinearNDInterpolator(np.c_[gx[sel], gz[sel]], gh[sel])(X[band], Z[band])
 gap = np.full(X.shape, 0.0); gap[band] = near.query(np.c_[X[band], Z[band]])[0]
@@ -87,8 +92,7 @@ sy, sx = np.gradient(dip, CELL); slope = np.hypot(sx, sy); above = H - level
 stone = np.clip((slope - 0.62) / 0.3, 0, 1); stone = np.maximum(stone, ndimage.binary_dilation(wet, iterations=2) & (slope > 0.3)); stone = np.where(wet, 0.35, stone)
 reeds = ((above > 0.12) & (above < 1.1) & (slope < 0.3) & ~wet & (dip < -1.8)).astype(float); reeds = ndimage.binary_opening(reeds > 0); lab, n = ndimage.label(reeds); reeds &= (np.bincount(lab.ravel()) > 150)[lab]; reeds = ndimage.gaussian_filter(reeds.astype(float), 0.7)
 # lawn: the aerial photo's map, the mapped lawns, and everything below the edge of the valley (the photo is in shade there)
-raw = gzip.open(os.path.join(os.path.dirname(sys.argv[2]) or '.', 'ground.bin.gz')).read(); size, half = struct.unpack('<If', raw[4:12]); G = np.frombuffer(raw[12:], 'u1').reshape(size, size) / 255
-lawn = ndimage.map_coordinates(G, [(Z + half) / (2 * half) * size - .5, (X + half) / (2 * half) * size - .5], order=1)
+lawn = read(os.path.join(os.path.dirname(sys.argv[2]) or '.', 'ground.bin.gz'))[1](X, Z)
 grass = unary_union([Polygon(pts(r[0] if isinstance(r[0], list) else r)).buffer(0) for r in D['grass']]); shapely.prepare(grass)
 m = np.zeros_like(band); m[band] = shapely.contains_xy(grass, X[band], Z[band]); lawn = np.maximum(np.maximum(lawn, m), np.clip((-dip - 0.3) / 0.4, 0, 1))
 

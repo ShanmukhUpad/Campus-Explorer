@@ -8,19 +8,14 @@ in meters around the Main Quad (same projection as bake_campus.py). Only outer r
 
 Usage: python tools/fetch_osm_levels.py data/osm_buildings.json
 """
-import json, math, sys, time, requests
+import json, sys, time, requests
 from shapely.geometry import LineString
 from shapely.ops import polygonize, unary_union
+from area import bbox, to_m
 
 OUT = sys.argv[1]
-LAT, LON, R = 40.1074, -88.2272, 1000.0
-KX = math.cos(math.radians(LAT)) * 111320.0
-KY = 110540.0
-def to_m(lon, lat): return ((lon - LON) * KX, -(lat - LAT) * KY)
-
-FETCH_R = R + 150  # a little extra so buildings straddling the circle edge are complete
-QUERY = (f'[out:json][timeout:120];(way["building"](around:{FETCH_R},{LAT},{LON});'
-         f'relation["building"](around:{FETCH_R},{LAT},{LON}););out geom;')
+W, S, E, N = bbox(150)  # a little extra so buildings straddling the edge are complete
+QUERY = f'[out:json][timeout:120][bbox:{S},{W},{N},{E}];(way["building"];relation["building"];);out geom;'
 SERVERS = ['https://overpass-api.de/api/interpreter',
            'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
            'https://overpass.kumi.systems/api/interpreter']

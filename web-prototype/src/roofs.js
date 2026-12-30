@@ -14,15 +14,16 @@ export function unpack(bytes, tag) {
   return { header, take(Type, count) { const a = new Type(raw.buffer.slice(o, o + count * Type.BYTES_PER_ELEMENT)); o += a.byteLength; return a; } };
 }
 
-/** Per building (campus.json order): null, or { rings, xz, y, tri }. */
-export function readRoofs(bytes) {
+/** Per building (campus.json order): null, or { rings, xz, y, tri }. Points are stored from the first corner of the building's outline. */
+export function readRoofs(bytes, buildings) {
   const f = unpack(bytes, 'ROOF'), H = f.header;
   const xz = f.take(Int16Array, H.points * 2), y = f.take(Uint16Array, H.points), tri = f.take(Uint16Array, H.triangles * 3);
   let p = 0, t = 0;
-  return H.b.map((h) => {
+  return H.b.map((h, i) => {
     if (!h) return null;
+    const from = buildings[i].r[0];
     const np = h.at(-2), nt = h.at(-1);
-    const r = { rings: h.slice(0, -2), xz: Float32Array.from(xz.subarray(p * 2, (p + np) * 2), (v) => v * H.step),
+    const r = { rings: h.slice(0, -2), xz: Float32Array.from(xz.subarray(p * 2, (p + np) * 2), (v, k) => v * H.step + from[k & 1]),
       y: Float32Array.from(y.subarray(p, p + np), (v) => v / 100), tri: tri.subarray(t * 3, (t + nt) * 3) };
     p += np; t += nt;
     return r;

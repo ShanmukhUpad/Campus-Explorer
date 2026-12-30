@@ -19,11 +19,10 @@ CAMPUS, SPECS, OUT = sys.argv[1:4]
 src = '\n'.join(open(p, encoding='utf8').read() for p in SPECS.split(','))  # one or more files, comma-separated
 want = set(m[0] or m[1] for m in re.findall(r"""^  (?:'([^\n']+)'|"([^\n"]+)"): (?:kinley\(|\{[^\n]*chimneys:)""", src, re.M))
 B = [b for b in json.load(open(CAMPUS, encoding='utf8'))['buildings'] if b['n'] in want]
-P = load(); keep = P['h'] > 0; X, Z, H, C = P['x'], P['z'], P['h'], P['c']; order = np.argsort(X); xs = X[order]
 out = {}
 for b in B:
     r = b['r'][0]; p = Polygon(list(zip(r[0::2], r[1::2]))).buffer(0); x0, z0, x1, z1 = p.buffer(16).bounds
-    i = order[np.searchsorted(xs, x0):np.searchsorted(xs, x1)]; i = i[(Z[i] > z0) & (Z[i] < z1)]
+    P = load((x0, z0, x1, z1), 'xzhc'); X, Z, H, C = P['x'], P['z'], P['h'], P['c']; i = np.arange(len(X))
     ring = shapely.contains_xy(p.buffer(15).difference(p.buffer(3)), X[i], Z[i])
     ground = float(np.median(H[i[ring & (C[i] == 2)]]))
     q = i[shapely.contains_xy(p.buffer(0.6), X[i], Z[i]) & (H[i] > ground + 3) & np.isin(C[i], (1, 6))]

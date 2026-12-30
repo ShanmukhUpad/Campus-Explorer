@@ -64,6 +64,8 @@ export function setupLook(renderer, scene, camera, clipBox) {
 
   return {
     mode: 'model',
+    /** Depth of the frame just drawn (half size), or null without the AO pass. */
+    depth: () => (ao.enabled ? ao.depthTexture : null),
     render() {
       const u = lens.uniforms;
       u.tDepth.value = ao.depthTexture; u.useDepth.value = ao.enabled ? 1 : 0; // without the AO pass there is no fresh depth

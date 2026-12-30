@@ -52,7 +52,7 @@ const LOD_PX = 2.0;       // below this gap between neighbouring points on scree
 const _v = new THREE.Vector3();
 
 /**
- * @param {object} o  url of the .bin.gz file, radius of the model (m), onProgress(0..1, text)
+ * @param {object} o  url of the .bin.gz file, onProgress(0..1, text)
  */
 export function createPointCloud({ url, onProgress = () => {} }) {
   const group = new THREE.Group();
@@ -96,29 +96,29 @@ export function createPointCloud({ url, onProgress = () => {} }) {
     const view = (k, T) => new T(buf, base + A[k][0], A[k][2]);
     const x = view('x', Int16Array), z = view('z', Int16Array), y = view('y', Int16Array);
     const demRaw = view('dem', Uint16Array);
-    const D = header.dem, nd = D.n;
-    dem = new Float32Array(nd * nd);
+    const D = header.dem, [X0, Z0, X1, Z1] = header.box;
+    dem = new Float32Array(D.nx * D.nz);
     for (let i = 0; i < dem.length; i++) dem[i] = D.min + demRaw[i] * D.scale - header.zref; // relative to zref
     // Sort the points into square tiles (counting sort), then shuffle each tile so any prefix is a random subset.
-    const T = TILE_M, NT = Math.ceil((2 * header.radius) / T), key = new Uint16Array(n), count = new Uint32Array(NT * NT);
+    const T = TILE_M, NT = Math.ceil((X1 - X0) / T), MT = Math.ceil((Z1 - Z0) / T), key = new Uint16Array(n), count = new Uint32Array(NT * MT);
     for (let i = 0; i < n; i++) {
-      const tx = Math.min(NT - 1, Math.max(0, Math.floor((x[i] * 0.1 + header.radius) / T)));
-      const tz = Math.min(NT - 1, Math.max(0, Math.floor((z[i] * 0.1 + header.radius) / T)));
+      const tx = Math.min(NT - 1, Math.max(0, Math.floor((x[i] * 0.1 - X0) / T)));
+      const tz = Math.min(MT - 1, Math.max(0, Math.floor((z[i] * 0.1 - Z0) / T)));
       count[key[i] = tz * NT + tx]++;
     }
-    const start = new Uint32Array(NT * NT + 1);
-    for (let k = 0; k < NT * NT; k++) start[k + 1] = start[k] + count[k];
-    const fill = start.slice(0, NT * NT), order = new Uint32Array(n);
+    const start = new Uint32Array(NT * MT + 1);
+    for (let k = 0; k < NT * MT; k++) start[k + 1] = start[k] + count[k];
+    const fill = start.slice(0, NT * MT), order = new Uint32Array(n);
     for (let i = 0; i < n; i++) order[fill[key[i]]++] = i;
     let seed = 12345;
     const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (let k = 0; k < NT * NT; k++) for (let a = start[k + 1] - 1; a > start[k]; a--) {
+    for (let k = 0; k < NT * MT; k++) for (let a = start[k + 1] - 1; a > start[k]; a--) {
       const b = start[k] + Math.floor(rand() * (a - start[k] + 1)), t = order[a]; order[a] = order[b]; order[b] = t;
     }
     const pos = new Float32Array(n * 3);
     for (let j = 0; j < n; j++) { const i = order[j]; pos[j * 3] = x[i] * 0.1; pos[j * 3 + 1] = y[i] * 0.01; pos[j * 3 + 2] = z[i] * 0.1; }
     const attr = new THREE.BufferAttribute(pos, 3); // one GPU buffer, shared by every tile (each draws its own range)
-    for (let k = 0; k < NT * NT; k++) {
+    for (let k = 0; k < NT * MT; k++) {
       const c = count[k];
       if (!c) continue;
       const geom = new THREE.BufferGeometry();
@@ -142,23 +142,21 @@ export function createPointCloud({ url, onProgress = () => {} }) {
     group.add(buildDem(header, dem));
   }
 
-  // Bare-earth DEM as a shaded surface, coloured by elevation, clipped to the campus circle.
+  // Bare-earth DEM as a shaded surface, coloured by elevation.
   function buildDem(h, d) {
-    const D = h.dem, nd = D.n, pos = new Float32Array(nd * nd * 3), col = new Float32Array(nd * nd * 3);
+    const D = h.dem, { nx, nz } = D, pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3);
     let lo = Infinity, hi = -Infinity;
     for (const v of d) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     const c = new THREE.Color(), ramp = RAMP.map(lin);
-    for (let r = 0; r < nd; r++) for (let q = 0; q < nd; q++) {
-      const i = r * nd + q, t = Math.min(0.999, (d[i] - lo) / (hi - lo)) * 5, k = Math.floor(t);
+    for (let r = 0; r < nz; r++) for (let q = 0; q < nx; q++) {
+      const i = r * nx + q, t = Math.min(0.999, (d[i] - lo) / (hi - lo)) * 5, k = Math.floor(t);
       pos.set([D.origin[0] + (q + 0.5) * D.cell, d[i], D.origin[1] + (r + 0.5) * D.cell], i * 3);
       c.copy(ramp[k]).lerp(ramp[k + 1], t - k).multiplyScalar(0.85);
       col.set([c.r, c.g, c.b], i * 3);
     }
-    const idx = [], R2 = h.radius * h.radius;
-    for (let r = 0; r < nd - 1; r++) for (let q = 0; q < nd - 1; q++) {
-      const i = r * nd + q, cx = pos[i * 3] + D.cell / 2, cz = pos[i * 3 + 2] + D.cell / 2;
-      if (cx * cx + cz * cz > R2) continue;
-      idx.push(i, i + nd, i + 1, i + 1, i + nd, i + nd + 1);
+    const idx = [];
+    for (let r = 0; r < nz - 1; r++) for (let q = 0; q < nx - 1; q++) {
+      const i = r * nx + q; idx.push(i, i + nx, i + 1, i + 1, i + nx, i + nx + 1);
     }
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));

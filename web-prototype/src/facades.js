@@ -12,6 +12,7 @@
 //   extra:    (at, kit) => ...   parts away from the outer wall; at(x, z, direction, width, top) gives a face to draw on
 //   roof:     [flat, sloped] roof paint seen in the photo, where the aerial picture misleads (numbers of ROOF_PAINT)
 //   height:   wall height, for the buildings the scan could not measure as a whole
+//   lift:     (x, y, z) => new roof height, where the scan counted from higher ground than the street the front stands on
 //   same:     a side no photo shows that is drawn like the one opposite (said on the info card)
 // }
 // On a face: u runs left to right as you look at it (0 = middle), y is up, d is how far it sticks out. See facadekit.js.
@@ -19,13 +20,19 @@
 import * as THREE from 'three';
 import { TOWERS } from './towers.js';
 import { MORE } from './morefacades.js';
+import { SOUTH } from './southfacades.js';
+import { VENUES } from './venues.js';
 import { FOUND } from './foundfacades.js';
 import { HOUSES } from './housefacades.js';
 
 const span = (n, p) => Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * p); // n positions, p apart, centred
 const each = (...rows) => (f) => { for (const r of rows) f.row(...r); };            // just rows of windows
 
+/** The front of a building: found by the first corner of its outline ("@x,z", for buildings without a name of their own), else by its name. */
+export const frontKey = (b) => { const at = `@${Math.round(b.r[0][0])},${Math.round(b.r[0][1])}`; return FACADES[at] ? at : b.n; };
+
 export const FACADES = {
+  ...SOUTH, ...VENUES, // everything past the old model's edge
   ...TOWERS, // Campustown's apartment blocks
   ...FOUND, // buildings that were plain until photos turned up: SDRP, ECEB, Nugent, NCSA, IGB and more
   ...HOUSES, // fraternities and sororities, small campus buildings, more apartments and shops

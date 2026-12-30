@@ -13,6 +13,65 @@ export function glaze(f, u0, u1, y0, y1, n, words = '1x4 dark blue bare', look =
   for (let i = 0; i < k; i++) f.row(y0 + i * h, h - 0.12, p - 0.16, p, words, { n, from: u0, to: u1, d, look });
   return f;
 }
+/**
+ * Siebel's glass walls: whole sheets of sea-green glass, not single windows. Thin light bars run level right across them, thinner dark
+ * ones upright, with a heavier band at every floor. rows: heights of the panes in one storey; pale: rows of whitish glass, by index.
+ */
+function seaWall(f, u0, u1, y0, y1, { storey = 4.5, rows = [0.85, 1.65, 0.6, 0.75, 0.65], p = 1.65, d = 0.04, pale = [4], band = 'mullion', red = [], mint = 0 } = {}) {
+  const n = Math.max(1, Math.round((u1 - u0) / p)), w = (u1 - u0) / n;
+  for (let base = y0, s = 0; base < y1 - 0.3; base += storey, s++) {
+    if (s) f.box(u0, u1, base - 0.11, base + 0.13, d, d + 0.2, band);
+    if (mint) f.patch(u0, u1, base, Math.min(y1, base + mint), 'spandrel', d);
+    for (let k = 0, y = base + mint; k < rows.length && y < y1 - 0.12; y += rows[k++]) {
+      const top = Math.min(y1, k === rows.length - 1 ? base + storey : y + rows[k]);
+      for (let i = 0; i < n; i++) f.patch(u0 + i * w, u0 + (i + 1) * w, y, top, pale.includes(k) && (i * 7 + s * 3) % 5 ? 'seaglass3' : (i * 5 + k * 3 + s) % 4 ? 'seaglass' : 'seaglass2', d);
+      if (k || mint) f.box(u0, u1, y - 0.045, y + 0.045, d, d + 0.13, 'mullion');
+    }
+  }
+  for (const u of red) f.patch(u - 0.22, u + 0.22, y0, y1, 'redcol', d + 0.01); // the red steel columns that show through
+  for (let i = 0; i <= n; i++) { const u = Math.min(u1 - 0.03, Math.max(u0 + 0.03, u0 + i * w)); f.box(u - 0.03, u + 0.03, y0, y1, d, d + 0.07, 'glazbar'); }
+  return f;
+}
+/** A solid standing on a ground plan: points [x, z], from y0 up to y1. */
+const prism = (points, y0, y1) => new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: y1 - y0, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y0, 0);
+
+// ---------- Siebel's courtyard side ----------
+// Measured (lidar, 2019): the patio 3.3 m below the lawn, the terrace at 5.4 m with a 1.05 m parapet, the open stair between them along the
+// lawn, the three glass boxes (18.95 m) and their angle, the roof terrace (14.9 m). From photos supplied by the project's owner: how the glass is divided.
+const SIEBEL_FOOT = -4.4, SIEBEL_DECK = 5.4, SIEBEL_BOX = 18.95;
+const siebelBoxes = [[219.0, -730.0], [234.5, -736.4], [235.4, -734.0], [242.1, -736.9], [243.3, -733.6], [249.8, -736.3]]; // front line of the three boxes, west to east
+function siebelTerrace(at, k) {
+  const F = SIEBEL_FOOT, T = SIEBEL_DECK, floor = [[216.0, -736.3], [239.5, -749.9], [244, -741.1], [249.6, -741.2], [249.6, -746], [252.95, -746], [252.95, -730], [219, -729.5], [217.9, -729.2], [217.0, -734.5]];
+  k.add(prism(floor, F, T), 'brick'); k.add(prism(floor, T, T + 0.06), 'smooth');
+  const line = (a, b, make) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L; make(at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, [dz, -dx], L, 20), L / 2); }; // outside is to the left of a -> b
+  for (const [a, b] of [[[217.9, -729.2], [217.0, -734.5]], [[217.0, -734.5], [216.0, -736.3]], [[216.0, -736.3], [239.5, -749.9]], [[239.5, -749.9], [244, -741.1]], [[244, -741.1], [249.6, -741.2]]]) line(a, b, (f, h) => f.box(-h, h, T, T + 0.85, -0.5, 0, 'brick').box(-h - 0.1, h + 0.1, T + 0.85, T + 1.05, -0.62, 0.12, 'stone'));
+  // The stair from the patio up along the lawn, behind a low brick wall that climbs with it.
+  line([214.9, -739.9], [238.2, -752.6], (f, h) => {
+    const n = 46, a = -h + 0.6, b = h - 0.4, y0 = -3.3, rise = (T - y0) / n, run = (b - a) / n, stone = [];
+    for (let i = 0; i < n; i++) f.box(a + i * run, b, i ? y0 + i * rise - 0.02 : F, y0 + (i + 1) * rise, -4.3, -0.5, 'smooth');
+    f.slab([[-h, F], [h, F], [h, T + 1.0], [b, T + 1.0], [a, y0 + 1.0], [-h, y0 + 1.0]], -0.55, -0.15, 'brick'); f.slab([[-h - 0.1, y0 + 1.0], [a, y0 + 1.0], [b, T + 1.0], [h + 0.05, T + 1.0], [h + 0.05, T + 1.18], [b, T + 1.18], [a, y0 + 1.18], [-h - 0.1, y0 + 1.18]], -0.65, -0.05, 'stone');
+  });
+  k.add(prism([[238.2, -752.6], [244, -741.1], [243, -741], [237.2, -751.6]], F, T), 'brick'); // the east end, over the way in from Goodwin Avenue
+  line([239.0, -751.4], [243.8, -741.8], (f, h) => { for (let i = 0; i <= 9; i++) { const u = -h + (2 * h * i) / 9; f.box(u - 0.09, u + 0.09, 8.5, 8.72, -5.8, 0.2, 'silver'); } for (const d of [-0.4, -5.2]) { f.box(-h, h, 8.3, 8.5, d - 0.1, d + 0.1, 'silver'); for (const u of [-h + 0.4, 0, h - 0.4]) f.box(u - 0.09, u + 0.09, T, 8.3, d - 0.09, d + 0.09, 'silver'); } }); // trellis
+
+  // The three boxes.
+  const back = [[250.0, -723.4], [219.5, -723.2]]; k.add(prism([...siebelBoxes, ...back], T, SIEBEL_BOX), 'metal');
+  for (let i = 0; i < siebelBoxes.length - 1; i++) line(siebelBoxes[i], siebelBoxes[i + 1], (f, h) => {
+    seaWall(f, -h + 0.12, h - 0.12, T + 0.1, SIEBEL_BOX - 0.15, { p: i % 2 ? 1.2 : 1.6, red: i % 2 ? [] : [-h + 2.6, h - 1.2] });
+    f.box(-h, h, SIEBEL_BOX - 0.15, SIEBEL_BOX + 0.25, -0.35, 0.22, 'greyl'); if (!(i % 2)) for (const s of [-1, 1]) f.box(s * h - 0.16, s * h + 0.16, T, SIEBEL_BOX + 0.55, -0.3, 0.5, 'greyl'); // the fins at the corners
+  });
+  line([219.5, -723.2], siebelBoxes[0], (f, h) => { seaWall(f, -h, h, T + 0.1, SIEBEL_BOX - 0.15, { p: 1.6 }); f.box(-h, h, SIEBEL_BOX - 0.15, SIEBEL_BOX + 0.25, -0.35, 0.22, 'greyl'); });
+  k.add(prism([[217.9, -728.4], [217.7, -730.2], [219.4, -731.0], [219.6, -728.4]], T, 14.9), 'greyl'); // the broad pier where the boxes meet the long glass wall
+}
+/** The long glass wall over the patio: open below, with round columns and glass set back; a band of mint glass; two storeys of glass above. */
+function siebelLong(f) {
+  const h = f.L / 2, F = SIEBEL_FOOT; f.open();
+  seaWall(f, -h, h, -3.3, 4.0, { storey: 9, rows: [2.6, 1.4, 1.7, 2.2], p: 2.0, d: -1.3, pale: [], red: [-h + 5, h - 4] }); f.box(-h, h, F, -3.28, -1.6, -1.0, 'concrete').win(-2, -3.25, 3.2, 2.5, '4x1 grey door bare', -1.15, 'glazbar');
+  f.box(-h, h, 3.95, 4.15, -1.4, 0.1, 'greyl').box(-h, h, 4.15, 5.3, -1.4, 0, 'spandrel').box(-h, h, 5.3, 5.55, -0.4, 0.4, 'greyl'); for (let u = -h + 1.65; u < h - 0.5; u += 1.65) f.box(u - 0.03, u + 0.03, 4.15, 5.3, 0, 0.05, 'mullion');
+  for (const u of [-6.6, -1.1, 4.4]) f.tube(u, -0.35, F, 4, 0.34, 0.34, 'greyl'); for (const s of [-1, 1]) f.box(s * (h - 0.2) - 0.2, s * (h - 0.2) + 0.2, F, 4, -1.4, 0, 'greyl');
+  seaWall(f, -h, h, 5.55, 14.7, { storey: 4.6, red: [-h + 2.4, -h + 8, h - 3.2] }); f.box(-h, h, 14.7, 14.95, -0.6, 0.25, 'greyl');
+  for (const s of [-1, 1]) f.box(s * h - 0.15, s * h + 0.15, 5.5, 15.1, -0.3, 0.35, 'greyl');
+}
 /** The crossed darker bricks (diaper work) of the Mechanical Engineering Lab's stair block. */
 function lattice(f, u0, u1, y0, y1, p = 1.7, look = 'brownb') {
   const w = 0.13, H = y1 - y0;
@@ -201,7 +260,7 @@ export const MORE = {
   } },
 
   'Siebel Center for Computer Science': { wall: 'brick', roof: [1, 1],
-    trimRoof: (x, y, z) => (x > 203.5 && x < 224 && z > -729 && z < -712 ? Math.min(y, 20.2 + (z + 722) * 0.5) : y), // the scan's bump for the copper drum, modelled below
+    trimRoof: (x, y, z) => (x > 217 && z < -727 && y > 18 && y < 19.2 || x > 213 && z < -733 && y < 9 ? SIEBEL_FOOT - 1 : x > 203.5 && x < 224 && z > -729 && z < -712 ? Math.min(y, 20.2 + (z + 722) * 0.5) : y), // terrace, glass boxes and the scan's bump for the copper drum are modelled below
     faces: {
     'W#0': (f) => { // stone foot, three rows of single windows, a strip of glass under the roof
       const h = f.L / 2; f.patch(-h, h, 0, 4.4, 'stone', 0.06); for (const y of [5.6, 9.6, 13.6]) f.row(y, 1.9, 1.25, 3.7, '2x2 grey bare'); f.patch(-h, h, 16.8, 20.4, 'metal', 0.06).row(17.2, 2.6, 1.7, 1.9, '1x2 grey blue bare', { d: 0.1, look: 'greyl' }).box(-h - 0.5, h + 0.5, 20.4, 20.9, -1, 1.5, 'steel');
@@ -215,16 +274,19 @@ export const MORE = {
     },
     'N#5 N#6': (f) => f.patch(-f.L / 2, f.L / 2, 5, f.eave() - 0.3, 'silverp', 0.06).patch(-f.L / 2, f.L / 2, 0, 5, 'stone', 0.06),
     'E#1': (f) => { for (let u = 2.2; u < f.L / 2 - 0.6; u += 1.9) { const t = Math.min(19, f.eave(u - 0.9, u + 0.9)) - 0.6; for (let y = 4.6; y + 3.2 < t; y += 3.7) f.win(u, y, 1.75, 3.5, '1x5 grey blue bare', 0.1, 'greyl'); } },
-    'N#2': (f) => { for (let u = -f.L / 2 + 1; u < f.L / 2 - 0.6; u += 1.9) { const t = f.eave(u - 0.9, u + 0.9); for (let y = 0.4; y + 3.2 < t; y += 3.7) f.win(u, y, 1.75, 3.5, '1x5 grey blue bare', 0.1, 'greyl'); } }, // the courtyard's glass wall
-    'N#3 N#4': (f) => { const h = f.L / 2; glaze(f, -h, h, 0.3, Math.max(5, f.eave() - 1), Math.round(f.L / 1.9), '1x6 grey blue bare', 'greyl', 0.1); },
+    'N#0 E#4 W#2 W#5 W#6 S#5': (f) => f.open(), // the terrace, see siebelTerrace
+    'N#2': siebelLong,
+    'N#3 E#8': (f) => { // the low glass room beside the patio, half in the lawn; above its roof the main wall carries on
+      const h = f.L / 2, a = f.nz < -0.5 ? 0.4 : h; f.open(); seaWall(f, -h, a, SIEBEL_FOOT + 1.1, 5.2, { storey: 12, rows: [0.9, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8], p: 1.35, pale: [] }); f.box(-h, h, SIEBEL_FOOT, SIEBEL_FOOT + 1.1, -0.4, 0.02, 'concrete');
+      f.box(-h, a, 5.2, 5.5, -0.5, 0.15, 'greyl').box(-h, a, 5.5, 6.35, -0.1, -0.05, 'railglass').box(-h, a, 6.35, 6.43, -0.12, -0.02, 'silver'); for (const u of [-h, a]) f.box(u - 0.12, u + 0.12, SIEBEL_FOOT, 5.5, -0.2, 0.2, 'greyl');
+      if (a < h) { seaWall(f, a, h, 0, 18.9, { storey: 4.6, mint: 0.9, p: 1.3 }); f.slab([[a, 18.8], [h, 18.8], [h, 19.9], [a, 19.05]], -0.4, 0.12, 'greyl'); } else f.win(0, SIEBEL_FOOT + 1.15, 1.7, 2.4, '2x1 grey door bare', 0.12, 'glazbar');
+    },
+    'N#4': (f) => { const h = f.L / 2; f.patch(-h, h, 0, 4.4, 'iron', 0.05); f.win(0, 0.1, 6.5, 3.2, '4x1 grey door bare', 0.1, 'iron'); seaWall(f, -h, h, 4.5, 18.9, { storey: 4.7, mint: 1.0, rows: [1.1, 0.8, 1.0, 0.8], p: 1.4 }); for (const y of [4.5, 9.2, 13.9]) f.box(-h, h, y - 0.12, y + 0.1, 0, 1.0, 'greyl'); }, // strips of glass under light sunshades
   }, extra: (at, k) => {
-    const g = at(236, -735.4, 'N', 28, 22); g.fill(5, 19.4); // three glass boxes stepping forward over the brick terrace
-    [[-14, -5, 0.4], [-4.6, 4.4, 1.6], [4.8, 13.8, 2.8]].forEach(([a, b, d]) => { g.box(a, b, 6.2, 19.9, 0, d, 'glass').box(a - 0.25, a, 6.0, 20.2, 0, d + 0.2, 'silverp').box(b, b + 0.25, 6.0, 20.2, 0, d + 0.2, 'silverp'); glaze(g, a, b, 6.2, 19.9, 5, '1x7 grey blue bare', 'greyl', d + 0.05); for (let y = 7; y < 20; y += 1.6) g.box(a, b, y, y + 0.09, d, d + 0.35, 'silver'); });
-    const c = at(175, -738, 'E', 34, 21); c.fill(4, 19.5); c.patch(-17, 17, 0, 4.6, 'stone', 0.06); for (const y of [6, 10.2]) c.row(y, 1.9, 1.25, 3.7, '2x2 grey bare', { d: 0.1 }); glaze(c, -17, 17, 14.2, 18.6, 17, '1x3 grey blue bare', 'greyl', 0.12); c.box(-17.5, 17.5, 18.9, 19.5, -1, 1.6, 'steel');
-    const p = at(220.6, -731.2, 'N', 3.8, 19.3); glaze(p, -1.9, 1.9, 5, 19, 2, '1x7 grey blue bare', 'greyl', 0.06); // the glass runs on past the boxes
-    const e = at(218.65, -726.95, 'W', 8.5, 19.3); glaze(e, -4.25, 4.25, 14.9, 19, 4, '1x3 grey blue bare', 'greyl', 0.06);
-    const v = at(195.2, -724.4, 'N', 15, 21), w = at(206.8, -722.75, 'N', 8.4, 21); glaze(v, -7.5, 7.5, 5.4, 19.8, 8, '1x3 grey blue bare', 'greyl', 0.06); glaze(w, -4.2, 4.2, 14.9, 19.8, 4, '1x3 grey blue bare', 'greyl', 0.06); // the storeys beside the drum, under a deep brown eave
-    const x = at(202.75, -723.6, 'E', 1.8, 21), y = at(221.9, -734.7, 'W', 7.4, 21); x.patch(-0.9, 0.9, 14.9, 19.8, 'greyl', 0.02); glaze(y, -3.7, 3.7, 5.4, 19.6, 4, '1x7 grey blue bare', 'greyl', 0.06);
+    siebelTerrace(at, k);
+    const c = at(175, -738, 'E', 34, 21); c.fill(4, 19.5); c.patch(-17, 17, 0, 4.6, 'stone', 0.06); for (const y of [6, 10.2]) c.row(y, 1.9, 1.25, 3.7, '2x2 grey bare', { d: 0.1 }); seaWall(c, -17, 17, 14.2, 18.6, { storey: 6, rows: [0.8, 1.5, 0.7, 1.4], p: 1.6, d: 0.1, pale: [0] }); c.box(-17.5, 17.5, 18.9, 19.5, -1, 1.6, 'steel');
+    const v = at(197.8, -724.0, [-0.05, -0.999], 7.6, 21), w = at(206.8, -722.75, 'N', 8.4, 21); seaWall(v, -3.8, 3.8, 5.5, 19.8, { storey: 4.7, mint: 0.9, p: 1.25 }); seaWall(w, -4.2, 4.2, 14.95, 19.8, { mint: 0.9, p: 1.25 }); // the storeys beside the drum, under a deep brown eave
+    const x = at(202.75, -723.6, 'E', 1.8, 21); x.patch(-0.9, 0.9, 14.9, 19.8, 'greyl', 0.02);
     k.add(new THREE.BoxGeometry(24, 0.4, 4).translate(197.6, 20.05, -723.6), 'bronze');
     const r = at(210.25, -726.05, [-0.283, -0.959], 18, 16.2); r.box(-9, 9, 14.9, 16.05, -0.1, -0.04, 'railglass').box(-9, 9, 16.05, 16.13, -0.12, -0.02, 'silver'); // glass rail of the roof terrace
     for (let u = -9; u <= 9; u += 1.8) r.box(u - 0.03, u + 0.03, 14.9, 16.1, -0.13, -0.02, 'silver');

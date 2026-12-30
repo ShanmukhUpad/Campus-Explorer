@@ -13,17 +13,17 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 const GOOGLE_3D_TILES = 2275207; // Cesium ion asset id of Google Photorealistic 3D Tiles
 const DEG = Math.PI / 180;
 
-// Cut the world mesh down to our circle: any pixel farther than `radius` from the centre is thrown away.
-function clipToCircle(material, radius) {
+// Cut the world mesh down to our rectangle: any pixel outside it is thrown away.
+function clipToTable(material, [x0, z0, x1, z1]) {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
-      .replace('void main() {', `void main() {\n  if (length(vWorldPos.xz) > ${radius.toFixed(1)}) discard;`);
+      .replace('void main() {', `void main() {\n  if (vWorldPos.x < ${x0.toFixed(1)} || vWorldPos.x > ${x1.toFixed(1)} || vWorldPos.z < ${z0.toFixed(1)} || vWorldPos.z > ${z1.toFixed(1)}) discard;`);
   };
-  material.customProgramCacheKey = () => `clip${radius}`;
+  material.customProgramCacheKey = () => 'clip';
   material.needsUpdate = true;
 }
 
@@ -108,7 +108,7 @@ function makeFlattener(trees, footprints) {
   };
 }
 
-export function createRealistic({ renderer, camera, lat, lon, radius, creditsEl, trees = [], footprints = [] }) {
+export function createRealistic({ renderer, camera, lat, lon, box, creditsEl, trees = [], footprints = [] }) {
   const token = typeof __CESIUM_TOKEN__ === 'string' ? __CESIUM_TOKEN__ : '';
   let tiles = null, aligned = false, models = 0, startedAt = 0;
   const status = { state: token ? 'idle' : 'failed', error: token ? '' : 'no-token', progress: 0 }; // state: idle, loading, ready, failed
@@ -139,7 +139,7 @@ export function createRealistic({ renderer, camera, lat, lon, radius, creditsEl,
       const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       scene.traverse((o) => {
         if (!o.material) return;
-        clipToCircle(o.material, radius);
+        clipToTable(o.material, box);
         if (o.material.map) { o.material.map.anisotropy = aniso; o.material.map.needsUpdate = true; }
       });
       models++; pending.add(scene);

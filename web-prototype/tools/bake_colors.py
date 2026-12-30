@@ -9,42 +9,19 @@ material that is typical for their type and are marked as such; it is NOT known.
 Fields written per building: rc = [flat, sloped] roof paint index, rs = "photo" | "typ",
 wm = wall material, ws = "osm" | "web" | "typ".
 
-Usage: python tools/bake_colors.py data/campus.json data/roofs.bin.gz tools/materials_lookup.csv
+Usage: python tools/fetch_naip.py 2019 && python tools/bake_colors.py data/campus.json data/roofs.bin.gz tools/materials_lookup.csv
 """
-import csv, gzip, json, os, struct, sys, time
-from concurrent.futures import ThreadPoolExecutor
-import numpy as np, requests
+import csv, gzip, json, math, os, struct, sys
+import numpy as np
 from scipy import ndimage
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lidar_ept import merc, LAT, LON
-import math
+from area import FX0, FZ0, PHOTO
 
 CAMPUS, ROOFFILE, LOOKUP = sys.argv[1:4]
-PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache', 'naip', 'naip.npz')
-HALF, K, PX = 1020, 4, 850  # meters covered each way; fetched as K x K pictures of PX x PX pixels
-URL = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'
+PX = PHOTO[2019]
 # What each roof paint looks like in the (hazy) aerial photo.
 ROOFS = {'charcoal': (105, 94, 110), 'grey': (150, 146, 153), 'white': (220, 222, 227), 'gravel': (180, 169, 158),
          'terracotta': (182, 129, 118), 'brown': (138, 111, 108), 'copper': (168, 178, 178), 'steel': (142, 154, 175)}
-
-
-def photo():
-    if not os.path.exists(PHOTO):
-        half = HALF / math.cos(math.radians(LAT)); cx, cy = merc(LON, LAT); w = 2 * half / K
-        def get(a):
-            r, c = a; x0, y1 = cx - half + c * w, cy + half - r * w
-            for _ in range(4):
-                try:
-                    q = requests.get(URL, params=dict(bbox=f'{x0},{y1 - w},{x0 + w},{y1}', bboxSR=3857, imageSR=3857, size=f'{PX},{PX}',
-                                     format='bip', pixelType='U8', f='image'), headers={'User-Agent': 'campus-table-prototype'}, timeout=40)
-                    if q.ok and len(q.content) >= PX * PX * 4: return np.frombuffer(q.content[:PX * PX * 4], np.uint8).reshape(PX, PX, 4)
-                except requests.RequestException: pass
-                time.sleep(2)
-            raise SystemExit('could not fetch the aerial photo')
-        with ThreadPoolExecutor(4) as ex: t = list(ex.map(get, [(r, c) for r in range(K) for c in range(K)]))
-        os.makedirs(os.path.dirname(PHOTO), exist_ok=True)
-        np.savez_compressed(PHOTO, img=np.vstack([np.hstack(t[r * K:r * K + K]) for r in range(K)]))
-    return np.load(PHOTO)['img'].astype(float)
 
 
 def lab(c):
@@ -54,10 +31,10 @@ def lab(c):
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
 
 
-IMG = photo(); N = IMG.shape[0]
-def sample(x, z):  # local meters -> pixel (north-south meters differ by 0.7% between our projection and the photo's)
-    j = ((x + HALF) / (2 * HALF) * N).astype(int).clip(0, N - 1); i = ((z * 1.00705 + HALF) / (2 * HALF) * N).astype(int).clip(0, N - 1)
-    return IMG[i, j]
+IMG = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache', 'photo', '2019.npy')).astype(np.float32)  # from fetch_naip.py
+OFF = 0.6  # the photo sits one pixel southeast of the map
+def pixel(x, z): return ((z + OFF - FZ0) / PX).astype(int).clip(0, IMG.shape[0] - 1), ((x + OFF - FX0) / PX).astype(int).clip(0, IMG.shape[1] - 1)
+def sample(x, z): return IMG[pixel(x, z)]
 
 EDGE = ndimage.gaussian_gradient_magnitude(IMG[..., :3].mean(-1), 1.2)
 def lean(ring):
@@ -67,8 +44,7 @@ def lean(ring):
     best, out = -1, (0, 0)
     for dz in np.arange(-6, 6.1, 0.6):
         for dx in np.arange(-6, 6.1, 0.6):
-            j = ((pts[:, 0] + dx + HALF) / (2 * HALF) * N).astype(int).clip(0, N - 1); i = (((pts[:, 1] + dz) * 1.00705 + HALF) / (2 * HALF) * N).astype(int).clip(0, N - 1)
-            v = np.minimum(EDGE[i, j], 25).mean() - 0.12 * math.hypot(dx, dz)
+            v = np.minimum(EDGE[pixel(pts[:, 0] + dx, pts[:, 1] + dz)], 25).mean() - 0.12 * math.hypot(dx, dz)
             if v > best: best, out = v, (dx, dz)
     return out
 
@@ -93,7 +69,7 @@ rng = np.random.default_rng(3); p = t = 0; count = {}; seen = set(); shown = {}
 for b, h in zip(B, H['b']):
     flat, slope = [], []
     if h:
-        np_, nt = h[-2], h[-1]; q, y, tr = XZ[p:p + np_], Y[p:p + np_], T[t:t + nt]; p += np_; t += nt
+        np_, nt = h[-2], h[-1]; q, y, tr = XZ[p:p + np_] + b['r'][0][:2], Y[p:p + np_], T[t:t + nt]; p += np_; t += nt
         A, U, V = np.c_[q[tr[:, 0]], y[tr[:, 0]]], np.c_[q[tr[:, 1]], y[tr[:, 1]]], np.c_[q[tr[:, 2]], y[tr[:, 2]]]
         nr = np.cross(U - A, V - A); L = np.linalg.norm(nr, axis=1) + 1e-9; up = np.abs(nr[:, 2]) / L
         k = np.minimum(200, np.ceil(L * up / 2 / 0.6).astype(int) + 1); who = np.repeat(np.arange(nt), k)  # points per triangle, by area

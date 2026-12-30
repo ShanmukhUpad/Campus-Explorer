@@ -2,6 +2,7 @@
 // One file means you can double-click it, email it, or host it anywhere with no server or install.
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 // Cesium ion token for the Realistic view: the CESIUM_TOKEN environment variable (GitHub Actions), else .env
 // (this folder or the project folder).
@@ -20,7 +21,10 @@ const token = process.env.NO_TOKEN ? '' : readToken(); // NO_TOKEN=1 builds with
 if (!token) console.log('No CESIUM_TOKEN variable and no Cesium_Token in .env: Realistic view will be disabled.');
 
 const watch = process.argv.includes('--watch');
-const SIDE_FILES = ['campus_points.bin.gz']; // deploy these next to index.html
+// Files that sit next to index.html and are only fetched when needed: { name in dist: where it comes from }.
+const WASM = 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal';
+const SIDE_FILES = { 'campus_points.bin.gz': 'data/campus_points.bin.gz', 'hands/hand_landmarker.task': 'data/hand_landmarker.task', 'hands/vision_wasm_module_internal.js': `${WASM}.js`, 'hands/vision_wasm_module_internal.wasm': `${WASM}.wasm`, 'hands/worker.js': null };
+const TYPES = { js: 'text/javascript', wasm: 'application/wasm' };
 
 const inline = {
   name: 'inline-html',
@@ -35,10 +39,13 @@ const inline = {
       writeFileSync('dist/index.html', html);
       console.log(`dist/index.html written (${(html.length / 1024).toFixed(0)} KB)`);
       // The lidar point cloud is too big to inline (~15 MB), so it sits next to index.html and loads on demand.
-      for (const f of SIDE_FILES) if (existsSync(`data/${f}`)) copyFileSync(`data/${f}`, `dist/${f}`);
+      for (const [f, from] of Object.entries(SIDE_FILES)) if (from && existsSync(from)) { mkdirSync(dirname(`dist/${f}`), { recursive: true }); copyFileSync(from, `dist/${f}`); }
     });
   },
 };
+
+// Hand finding runs in its own worker file (src/input/hands_worker.js).
+await esbuild.build({ entryPoints: ['src/input/hands_worker.js'], bundle: true, minify: true, format: 'esm', outfile: 'dist/hands/worker.js' });
 
 const ctx = await esbuild.context({
   entryPoints: ['src/main.js'],
@@ -61,9 +68,9 @@ if (watch) {
   const { createServer } = await import('node:http');
   createServer((req, res) => {
     const file = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
-    if (SIDE_FILES.includes(file) && existsSync(`dist/${file}`)) {
+    if (file in SIDE_FILES && existsSync(`dist/${file}`)) {
       const data = readFileSync(`dist/${file}`);
-      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Type', TYPES[file.split('.').pop()] ?? 'application/octet-stream');
       res.setHeader('Content-Length', data.length);
       return res.end(data);
     }

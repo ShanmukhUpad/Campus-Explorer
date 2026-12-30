@@ -28,24 +28,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lidar_ept import load
 
 CAMPUS, OUT = sys.argv[1], sys.argv[2]
-pts = load(); X, Z, H, C = pts['x'], pts['z'], pts['h'], pts['c']
-print(f'{len(X):,} lidar points; classes:', dict(zip(*np.unique(C, return_counts=True))))
-
-# Bucket points into 10 m cells so each building only looks at points near it.
-CELL = 10.0
-ix = np.floor((X + 1200) / CELL).astype(np.int64); iz = np.floor((Z + 1200) / CELL).astype(np.int64)
-NC = 240; key = iz * NC + ix
-order = np.argsort(key, kind='stable'); key = key[order]
-X, Z, H, C = X[order], Z[order], H[order], C[order]
-
-def near(minx, minz, maxx, maxz):
-    idx = []
-    for r in range(int((minz + 1200) // CELL), int((maxz + 1200) // CELL) + 1):
-        a = np.searchsorted(key, r * NC + int((minx + 1200) // CELL))
-        b = np.searchsorted(key, r * NC + int((maxx + 1200) // CELL), side='right')
-        idx.append(np.arange(a, b))
-    return np.concatenate(idx) if idx else np.zeros(0, np.int64)
-
 def poly(r):
     outer = list(zip(r[0][0::2], r[0][1::2]))
     holes = [list(zip(h[0::2], h[1::2])) for h in r[1:]]
@@ -61,8 +43,7 @@ for i, (b, p) in enumerate(zip(buildings, polys)):
     others = [polys[j] for j in tree.query(ring) if j != i]
     if others: ring = ring.difference(unary_union(others).buffer(1))
     inner = p.buffer(-1) if p.buffer(-1).area > 0.3 * p.area else p
-    idx = near(*ring.bounds) if not ring.is_empty else near(*p.bounds)
-    x, z, h, cl = X[idx], Z[idx], H[idx], C[idx]
+    P = load((ring if not ring.is_empty else p).buffer(1).bounds, 'xzhc'); x, z, h, cl = P['x'], P['z'], P['h'], P['c']
     g = cl == 2
     gin = shapely.contains_xy(ring, x[g], z[g]) if not ring.is_empty else np.zeros(g.sum(), bool)
     inside = shapely.contains_xy(inner, x, z)

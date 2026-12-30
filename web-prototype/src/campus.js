@@ -2,11 +2,11 @@
 // 1 three.js unit = 1 meter. x = east, z = south, y = up.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addFacade, MAT } from './facade.js';
 import { buildingGeometry } from './roofs.js';
 import { LANDMARKS } from './landmarks.js';
-import { FACADES } from './facades.js';
+import { FACADES, frontKey } from './facades.js';
 import { dress } from './facadekit.js';
 import { canopy, COURT } from './foundfacades.js';
 import { valleyGeometry, waterGeometry, reedGeometry, drapeLine } from './creek.js';
@@ -96,7 +96,9 @@ function trimRoof(base, to) {
 function buildingPart(b, roof) {
   const made = LANDMARKS[b.n]?.();
   if (made) return made;
-  const spec = FACADES[b.n] ?? (b.k === 'roof' ? canopy(b) : null), base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
+  const spec = FACADES[frontKey(b)] ?? (b.k === 'roof' ? canopy(b) : null);
+  if (roof && spec?.lift) roof = { ...roof, y: roof.y.map((y, i) => spec.lift(roof.xz[i * 2], y, roof.xz[i * 2 + 1])) };
+  const base = buildingGeometry(b.r, roof, spec?.height ?? b.h);
   if (!spec) return base;
   if (spec.wall) { b.wm = spec.wall; b.ws = 'photo'; }
   if (spec.roof) b.rc = spec.roof;
@@ -143,7 +145,7 @@ const hash = (i) => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return 
  * Buildings, drawn fast: every building is merged into ONE mesh, so the GPU draws the whole town in a single call
  * (instead of ~6 calls per building for view, shadow and AO). Each building also keeps its own invisible mesh
  * ("stand-in") in the returned group: clicking, hovering, search and the info panel use those, and the selected
- * building's stand-in is shown with the highlight material on top of the merged mesh.
+ * building's stand-in gives outline.js the shape to draw its orange line around.
  * `roofs` holds the measured roof shapes (see roofs.js); buildings without one get a flat top at their height.
  */
 export function buildBuildings(data, roofs) {
@@ -156,6 +158,7 @@ export function buildBuildings(data, roofs) {
   const owner = new Uint16Array(total), part = new Uint8Array(total); // which building, and 0 roof / 1 sloped roof / 2 wall
   const own = new Float32Array(total * 3).fill(-1); // hand-modelled parts bring their own colours
   const pane = new Float32Array(total * 4); // rows of windows, see facade.js
+  const start = new Uint32Array(parts.length + 1); // each building's own stretch of corners, so the plan can lift it out
   let v = 0;
   data.buildings.forEach((b, i) => {
     const { geometry, wall: w, top, roofCount, mats, colors, plain, extra } = parts[i], n = top.length, N = geometry.attributes.normal.array;
@@ -166,8 +169,8 @@ export function buildBuildings(data, roofs) {
     // wm/ws: wall material and its source (osm|web|typ), rs: roof colour source (photo|typ)
     mesh.userData = { name: b.n, height: b.h, category: b.c, kind: b.k, area: ringArea(b.r[0]),
       floors: b.f ?? null, floorsSource: b.fs ?? null, below: b.fb ?? 0, groundFloor: !!b.fg,
-      heightSource: b.hs ?? 'overture', year: b.y ?? null, uiucId: b.id ?? null,
-      roofMeasured: !!roofs[i], roofColor: b.rs ?? 'typ', wall: b.wm ?? null, wallSource: b.ws ?? 'typ', modelled: !!mats, facade: FACADES[b.n] && !mats ? b.n : null, same: FACADES[b.n]?.same };
+      heightSource: b.hs ?? 'overture', year: b.y ?? null, rebuilt: b.yr ?? null, uiucId: b.id ?? null,
+      roofMeasured: !!roofs[i] && !b.added, added: b.added ?? null, roofColor: b.rs ?? 'typ', wall: b.wm ?? null, wallSource: b.ws ?? 'typ', modelled: !!mats, facade: FACADES[frontKey(b)] && !mats ? frontKey(b) : null, same: FACADES[frontKey(b)]?.same, shape: geometry };
     group.add(mesh);
     pos.set(geometry.attributes.position.array, v * 3); nrm.set(N, v * 3); owner.fill(i, v, v + n);
     const storey = b.f && b.fs !== 'est' ? storeyHeight(b) : 0, kind = kindOf(b), mat = MAT[b.wm] ?? MAT.stucco, seed = hash(i);
@@ -198,7 +201,7 @@ export function buildBuildings(data, roofs) {
       own.set(extra.colors, e * 3); pane.set(extra.pane, e * 4);
       for (let k = 0; k < extra.mats.length; k++) { part[e + k] = extra.mats[k] >= MAT.flat ? 0 : 2; build[(e + k) * 4 + 1] = 2; build[(e + k) * 4 + 3] = extra.mats[k]; }
     }
-    v += n;
+    v += n; start[i + 1] = v;
   });
 
   // The merged mesh, with a color per vertex so walls, roofs and building types can differ without extra draws.
@@ -209,7 +212,7 @@ export function buildBuildings(data, roofs) {
   mesh.name = 'buildings-merged';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.userData = { owner, part, own, buildings: data.buildings };
+  mesh.userData = { owner, part, own, start, buildings: data.buildings };
   group.userData.merged = mesh;
   paint(mesh, 'painted');
   return group;
@@ -316,11 +319,11 @@ const LAWN = /* glsl */`
 
 /** Reads data/ground.bin.gz (tools/bake_ground.py): where the aerial photo shows plants (white) or paving (black). */
 function greenMap(bytes) {
-  const raw = gunzipSync(bytes), v = new DataView(raw.buffer, raw.byteOffset), n = v.getUint32(4, true);
-  const t = new THREE.DataTexture(raw.slice(12, 12 + n * n), n, n, THREE.RedFormat);
+  const raw = gunzipSync(bytes), v = new DataView(raw.buffer, raw.byteOffset), nx = v.getUint32(4, true), nz = v.getUint32(8, true), cell = v.getFloat32(20, true);
+  const t = new THREE.DataTexture(raw.slice(24, 24 + nx * nz), nx, nz, THREE.RedFormat); t.unpackAlignment = 1;
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8;
   t.needsUpdate = true;
-  return { texture: t, half: v.getFloat32(8, true) };
+  return { texture: t, frame: new THREE.Vector4(v.getFloat32(12, true), v.getFloat32(16, true), nx * cell, nz * cell) }; // corner and size
 }
 
 /** Ribbon along a line of x, y, z points. `thick` adds the sides and underside of a bridge deck. */
@@ -340,14 +343,15 @@ function ribbon3(line, width, lift, thick = 0) {
 
 const COURT_CUT = COURT.box.map((v, i) => `vG.${i < 2 ? 'x' : 'z'} ${i % 2 ? '<' : '>'} ${v.toFixed(2)}`).join(' && ');
 /** Ground layers: base disc (paving and lawns from the aerial photo), mapped grass, water, roads, paths, rail. */
-export function buildGround(data, green, creek, underPorch) {
+export const ASPHALT = 'diffuseColor.rgb *= 1.0 + 0.20 * (gn(vG.xz * 0.12) - 0.5) + 0.16 * (gn(vG.xz * 2.2) - 0.5) * (1.0 - smoothstep(0.12, 0.45, mpp));';
+export function buildGround(data, green, creek, underPorch, skip = new Set()) {
   const inCourt = (x, z) => x > COURT.box[0] && x < COURT.box[1] && z > COURT.box[2] && z < COURT.box[3];
   const layers = {}, hole = { ...creek.hole, code: `${creek.hole.code} if (${COURT_CUT}) discard;` }; // the creek's valley and the library's sunken court
-  const R = data.radius, map = greenMap(green);
+  const [X0, Z0, X1, Z1] = data.box, map = greenMap(green);
 
-  const uniforms = { uGreen: { type: 'sampler2D', value: map.texture }, uHalf: { type: 'float', value: map.half }, uLawn: { type: 'vec3', value: new THREE.Color(0x6f8f4e) } };
-  const base = new THREE.Mesh(new THREE.CircleGeometry(R, 256).rotateX(-Math.PI / 2), crafted({ color: 0xb2ada2, roughness: 1 }, `${hole.code} ${LAWN}
-    float g = texture2D(uGreen, vG.xz / (2.0 * uHalf) + 0.5).r, e = clamp(mpp * 0.35, 0.06, 0.4);
+  const uniforms = { uGreen: { type: 'sampler2D', value: map.texture }, uFrame: { type: 'vec4', value: map.frame }, uLawn: { type: 'vec3', value: new THREE.Color(0x6f8f4e) } };
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0).rotateX(-Math.PI / 2).translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2), crafted({ color: 0xb2ada2, roughness: 1 }, `${hole.code} ${LAWN}
+    float g = texture2D(uGreen, (vG.xz - uFrame.xy) / uFrame.zw).r, e = clamp(mpp * 0.35, 0.06, 0.4);
     float isLawn = smoothstep(0.5 - e, 0.5 + e, g + 0.10 * (gn(vG.xz * 0.6) - 0.5));
     vec3 paving = diffuseColor.rgb * (1.0 + 0.16 * (gn(vG.xz * 0.08) - 0.5) + 0.10 * (gn(vG.xz * 0.9) - 0.5) * (1.0 - smoothstep(0.3, 1.0, mpp)));
     diffuseColor.rgb = mix(paving, uLawn * lawnTone, isLawn);`, { ...uniforms, ...hole.uniforms }));
@@ -388,7 +392,8 @@ export function buildGround(data, green, creek, underPorch) {
 
   // Roads: a pale kerb a little wider than the road goes underneath, then the asphalt. Corners are filled with discs.
   const byType = { road: [], path: [], rail: [] }, kerbs = [], decks = [];
-  for (const r of data.roads) {
+  for (const [i, r] of data.roads.entries()) {
+    if (skip.has(i)) continue; // drawn by src/plan/streets.js
     if (r.t === 'path' && inCourt(r.p[0], r.p[1]) && inCourt(r.p.at(-2), r.p.at(-1))) continue; // drawn at the bottom of the court
     const laid = r.t === 'path' && drapeLine(creek, r.p, underPorch);
     if (laid) { for (const { line, bridge } of laid) (bridge ? decks : byType.path).push(ribbon3(line, bridge ? r.w + 0.5 : r.w, bridge ? 0.16 : 0.13, bridge ? 0.4 : 0)); continue; }
@@ -397,7 +402,7 @@ export function buildGround(data, green, creek, underPorch) {
   }
   layers.kerbs = flatMesh(mergeGeometries(kerbs), 0xb5ad9e, 3);
   layers.roads = flatMesh(mergeGeometries(byType.road), 0x54575e, 5);
-  swap(layers.roads, 'diffuseColor.rgb *= 1.0 + 0.20 * (gn(vG.xz * 0.12) - 0.5) + 0.16 * (gn(vG.xz * 2.2) - 0.5) * (1.0 - smoothstep(0.12, 0.45, mpp));');
+  swap(layers.roads, ASPHALT);
   layers.paths = flatMesh(mergeGeometries(byType.path), 0xd0cbc0, 6);
   swap(layers.paths, 'diffuseColor.rgb *= 1.0 + 0.12 * (gn(vG.xz * 0.3) - 0.5) + 0.14 * (gn(vG.xz * 3.7) * 0.6 + gn(vG.xz * 13.0) * 0.4 - 0.5) * (1.0 - smoothstep(0.03, 0.2, mpp));');
   if (decks.length) { layers.bridges = flatMesh(mergeGeometries(decks), 0xc9c2b4, 0); layers.bridges.castShadow = true; }
@@ -426,9 +431,9 @@ function joints(flat, width, y) {
 
 /**
  * The walnut planning table the model sits on: the model's bevelled plinth and a thin wooden rim, so the campus fills
- * nearly the whole table. The rim is just wide enough for the edge buildings, which reach up to 37 m past the circle.
+ * nearly the whole table. The rim is just wide enough for the edge buildings, which reach a little past the model's edge.
  */
-export function buildTable(radius) {
+export function buildTable([X0, Z0, X1, Z1]) {
   const group = new THREE.Group();
   const grain = (along) => `
     vec2 w = ${along}; float rings = gn(vec2(w.x * 0.004, w.y * 0.075) + 3.0) * 6.0;
@@ -438,16 +443,26 @@ export function buildTable(radius) {
     diffuseColor.rgb *= 1.0 + 0.22 * (gn(w * vec2(0.05, 1.4)) - 0.5) * (1.0 - smoothstep(1.0, 4.0, mpp));
     diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.0 + mpp, abs(fract(w.y / 92.0 + 0.5) - 0.5) * 92.0));`; // joints between boards
   const wood = crafted({ color: 0x7a4f33, roughness: 0.42 }, `if (${COURT_CUT}) discard; ${grain('vG.xz')}`); // the library's court reaches below the table top
-  const R1 = radius * 1.05;
-  const profile = (pts) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)).reverse(), 192);
-  const top = new THREE.Mesh(profile([[0, -5], [R1 - 10, -5], [R1 - 3, -7], [R1, -12], [R1, -46], [R1 - 5, -54], [0, -54]]), wood);
+  // A profile swept around the rectangle: points are [meters outside the model's edge, height]; corners are rounded.
+  const profile = (pts, lid = true) => {
+    const pos = [], index = [], K = 10, ring = 4 * (K + 1);
+    for (const [out, y] of pts) for (const [cx, cz, a0] of [[X1, Z0, -90], [X1, Z1, 0], [X0, Z1, 90], [X0, Z0, 180]]) for (let k = 0; k <= K; k++) {
+      const a = THREE.MathUtils.degToRad(a0 + (k / K) * 90), r = Math.max(0, out); pos.push(cx + Math.cos(a) * r + Math.min(0, out) * Math.sign(cx - X0 - 1), y, cz + Math.sin(a) * r + Math.min(0, out) * Math.sign(cz - Z0 - 1));
+    }
+    for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k < ring; k++) { const p = i * ring + k, q = i * ring + ((k + 1) % ring); index.push(p, q, p + ring, q, q + ring, p + ring); }
+    if (lid) for (let k = 1; k + 1 < ring; k++) { index.push(0, k + 1, k); const o = (pts.length - 1) * ring; index.push(o, o + k, o + k + 1); }
+    let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g = toCreasedNormals(g, 0.6); return g;
+  };
+  const RIM = 50, top = new THREE.Mesh(profile([[RIM - 10, -5], [RIM - 3, -7], [RIM, -12], [RIM, -46], [RIM - 5, -54]]), wood);
   top.receiveShadow = true;
   // The model's own edge: a painted plinth with a small bevel, like the base board of a museum model.
-  const edge = new THREE.Mesh(profile([[radius - 0.2, 0], [radius + 2, -0.4], [radius + 5, -2], [radius + 5, -6]]),
-    new THREE.MeshStandardMaterial({ color: 0x19284a, roughness: 0.55 }));
+  const edge = new THREE.Mesh(profile([[-0.2, 0], [2, -0.4], [5, -2], [5, -6]], false),
+    new THREE.MeshStandardMaterial({ color: 0x19284a, roughness: 0.55, side: THREE.DoubleSide }));
   edge.receiveShadow = true; edge.castShadow = true;
   const legWood = crafted({ color: 0x5f3d28, roughness: 0.5 }, grain('vG.xz')); legWood.fog = false; // haze would make it look see-through
-  const leg = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.3, 700, 64).translate(0, -404, 0), legWood);
+  const legs = [];
+  for (const [x, z] of [[X0 + 90, Z0 + 90], [X1 - 90, Z0 + 90], [X0 + 90, Z1 - 90], [X1 - 90, Z1 - 90]]) legs.push(new THREE.CylinderGeometry(105, 62, 1500, 4, 1).toNonIndexed().rotateY(Math.PI / 4).translate(x, -803, z)); // square, tapered
+  const leg = new THREE.Mesh(mergeGeometries(legs), legWood);
   group.add(top, edge, leg);
   group.userData = { wood, edge, legWood };
   return group;

@@ -12,7 +12,7 @@ For each building in campus.json with a usable lidar height:
 Buildings without a usable measurement (newer than the scan, or hidden by trees) get no entry and stay flat-topped.
 
 Output data/roofs.bin.gz (gzip): "ROOF", uint32 header length, JSON header, then little-endian arrays:
-  xz int16 (n, 2) in 5 cm steps, y uint16 centimeters above the ground at the building, tri uint16 (m, 3) per-building indices
+  xz int16 (n, 2) in 5 cm steps from the first corner of the building's outline in campus.json, y uint16 centimeters above the ground at the building, tri uint16 (m, 3) per-building indices
 Header "b" has one entry per building in campus.json order: 0 (flat) or [ring lengths..., total points, triangles].
 Every building's points start with its outline rings in order (outer ring first), so the app can hang walls from them.
 
@@ -167,14 +167,6 @@ def main():
     from lidar_ept import load
     CAMPUS, HEIGHTS, OUT = sys.argv[1:4]
     B = json.load(open(CAMPUS, encoding='utf8'))['buildings']; L = json.load(open(HEIGHTS))
-    pts = load(); X, Z, H, C = pts['x'], pts['z'], pts['h'], pts['c']
-    m = (C == 6) | (C == 2) | (C == 1); X, Z, H, C = X[m], Z[m], H[m], C[m]
-    key = np.floor((Z + 1200) / 10).astype(np.int64) * 240 + np.floor((X + 1200) / 10).astype(np.int64)
-    o = np.argsort(key, kind='stable'); key, X, Z, H, C = key[o], X[o], Z[o], H[o], C[o]
-    def near(b):
-        c0, c1 = int((b[0] + 1200) // 10), int((b[2] + 1200) // 10)
-        return np.concatenate([np.arange(np.searchsorted(key, r * 240 + c0), np.searchsorted(key, r * 240 + c1, 'right'))
-                               for r in range(int((b[1] + 1200) // 10), int((b[3] + 1200) // 10) + 1)])
     hints = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roof_hints.json')))
     polys = [poly(b['r']).buffer(0) for b in B]; tree = shapely.STRtree(polys); jobs, who = [], []
     for i, (b, p, l) in enumerate(zip(B, polys, L)):
@@ -184,11 +176,11 @@ def main():
         ring = p.buffer(15).difference(p.buffer(3))
         others = [polys[j] for j in tree.query(ring) if j != i]
         if others: ring = ring.difference(unary_union(others).buffer(1))
-        idx = near(p.buffer(16).bounds); g = idx[C[idx] == 2]
+        D = load(p.buffer(16).bounds, 'xzhc'); X, Z, H, C = D['x'], D['z'], D['h'], D['c']; g = np.nonzero(C == 2)[0]
         g = g[shapely.contains_xy(ring, X[g], Z[g])]
         if len(g) < 5: continue
-        q = idx[C[idx] == 6]; q = q[shapely.contains_xy(p.buffer(0.3), X[q], Z[q])]
-        w = idx[C[idx] != 6]; w = w[shapely.contains_xy(p, X[w], Z[w])]
+        q = np.nonzero(C == 6)[0]; q = q[shapely.contains_xy(p.buffer(0.3), X[q], Z[q])]
+        w = np.nonzero((C == 2) | (C == 1))[0]; w = w[shapely.contains_xy(p, X[w], Z[w])]
         jobs.append((b['r'], X[q].astype(float), Z[q].astype(float), H[q].astype(float), float(np.median(H[g])),
                      *(a[w].astype(float) for a in (X, Z, H)), hints.get(b['n'], []))); who.append(i)
     if len(sys.argv) > 4: import pickle; pickle.dump([(B[i]['n'], j) for i, j in zip(who, jobs)], open(sys.argv[4], 'wb'))  # to try things out on a few
@@ -198,7 +190,7 @@ def main():
             if r is None: continue
             rings, P, Y, tri, clean = r; made.append((clean, B[i]['n'], polys[i].area))
             head[i] = [*rings, len(P), len(tri)]
-            xz.append(np.round(P / S)); ys.append(np.round(Y * 100)); ts.append(tri); worst.append((len(tri), B[i]['n']))
+            xz.append(np.round((P - B[i]['r'][0][:2]) / S)); ys.append(np.round(Y * 100)); ts.append(tri); worst.append((len(tri), B[i]['n']))
     xz = np.vstack(xz).astype('<i2'); ys = np.concatenate(ys).clip(0, 65535).astype('<u2'); ts = np.vstack(ts).astype('<u2')
     meta = json.dumps({'n': len(B), 'step': S, 'points': len(xz), 'triangles': len(ts), 'b': head,
                        'source': 'USGS 3DEP lidar, 16 April 2019'}, separators=(',', ':')).encode()

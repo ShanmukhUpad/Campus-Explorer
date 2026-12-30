@@ -114,7 +114,7 @@
   #look-extra { width: 280px; }
   #look-extra #legend { margin: 0; }
   .pc-title { font-weight: 600; margin-bottom: 4px; }
-  #info { width: 280px; }
+  #info { width: 296px; }
   #info h3 { margin: 0 0 4px; font-size: 17px; }
   #info p { margin: 3px 0; }
   #tooltip { position: fixed; pointer-events: none; background: #fff; color: var(--navy); padding: 3px 8px; border-radius: 6px;
@@ -123,6 +123,69 @@
     background: rgba(25, 40, 74, 0.72); }
   #help { position: absolute; left: 50%; bottom: 48px; width: max-content; max-width: calc(100vw - 32px); text-align: center; transform: translateX(-50%); font-size: 12px; color: var(--muted);
     background: var(--panel); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); }
+  /* ---- Planning ---- */
+  #edit { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #edit[hidden] { display: none; }
+  #edit .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+  #edit label, .field { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
+  #edit input, #edit select, .field input { width: 66px; box-sizing: border-box; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: rgba(255,255,255,.07); color: var(--text); font: inherit; font-size: 13px; text-align: right; }
+  #edit select { width: auto; text-align: left; background: var(--navy); }
+  #edit input::-webkit-inner-spin-button, .field input::-webkit-inner-spin-button { display: none; }
+  #edit .wide { grid-column: 1 / -1; }
+  .field[hidden] { display: none; }
+  .stepper { display: flex; gap: 4px; }
+  .stepper input { width: 46px !important; text-align: center !important; }
+  .stepper button { width: 28px; padding: 0; font-size: 16px; line-height: 1; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .btns button { flex: 1 1 auto; }
+  .bad { color: #ffb0a6 !important; }
+  .note:empty { display: none; }
+  #planbar { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 8px; z-index: 4; white-space: nowrap; }
+  #planbar[hidden], #help[hidden], #drag-note[hidden] { display: none; }
+  #planbar .tool::after { top: auto; bottom: calc(100% + 10px); right: auto; left: 0; }
+  #planbar .tool:disabled { opacity: .35; cursor: default; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-weight: 600; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  #pb-count { font-size: 12px; color: var(--muted); padding: 0 6px; min-width: 66px; text-align: center; }
+  #drag-note { position: fixed; pointer-events: none; z-index: 20; background: var(--navy); color: #fff; padding: 5px 10px; border-radius: 7px; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+  #drag-note.bad { background: #b3202a; color: #fff !important; }
+  #street { width: 330px; } #street h3 { margin: 0 0 4px; font-size: 17px; } #street p { margin: 3px 0; } #street p:empty { display: none; }
+  #st-road, #st-node, #st-btns { margin-top: 10px; } #st-road[hidden], #st-node[hidden], #st-btns[hidden] { display: none; }
+  #st-road .field, #st-node .field { margin-top: 8px; } #street select { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--navy); color: var(--text); font: inherit; font-size: 13px; max-width: 190px; } #st-type { width: 104px; }
+  #st-strips { position: relative; display: flex; height: 66px; border-radius: 6px; overflow: hidden; touch-action: none; user-select: none; }
+  #st-strips .strip { flex: 1 1 0; min-width: 0; padding: 6px 0; border: 0; border-radius: 0; background: #54575e; color: #fff; display: flex; flex-direction: column; justify-content: space-between; align-items: center; font-size: 11px; box-shadow: inset 0 0 0 0 var(--accent); }
+  #st-strips .strip i { font-style: normal; font-size: 17px; line-height: 1; min-height: 17px; } #st-strips .strip[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--accent); }
+  #st-strips .t { background: #6a7084; } #st-strips .u { background: #9a4a3c; } #st-strips .b { background: #3f7a51; } #st-strips .p { background: #767b85; } #st-strips .h { background: #666a72; } #st-strips .m, #st-strips .s { background: #cfcabf; color: var(--navy); } #st-strips .g { background: #87955c; }
+  #st-strips .edge { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; } #st-strips .edge::before { content: ''; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.75); }
+  #st-moves { display: flex; gap: 6px; margin-top: 8px; } #st-moves button { flex: 1 1 auto; padding: 5px 6px; } #st-moves button:disabled { opacity: .35; }
+  #pop-plan { width: 350px; max-height: calc(100vh - 170px); overflow-y: auto; } #impact { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); } #impact[hidden], #sun-key[hidden], #pb-impact[hidden] { display: none; }
+  #impact table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; } #impact td { text-align: right; padding: 2px 0 2px 8px; white-space: nowrap; } #impact th { text-align: left; font-weight: 500; padding: 2px 0; } #impact th.sub { padding-left: 12px; color: var(--muted); } #impact thead td { color: var(--muted); } #impact td:last-child { font-weight: 600; }
+  #impact-checks { list-style: none; margin: 10px 0; padding: 0; font-size: 12px; } #impact-checks li { padding: 3px 0 3px 16px; position: relative; color: var(--muted); } #impact-checks li::before { content: ''; position: absolute; left: 2px; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: #8892a6; } #impact-checks li.warn { color: var(--text); } #impact-checks li.warn::before { background: #ff6a55; }
+  #impact-checks button { all: unset; cursor: pointer; } #impact-checks button:hover { text-decoration: underline; } #impact-checks button:focus-visible { outline: 2px solid var(--accent); }
+  #share { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); } #share[hidden], #share-text[hidden] { display: none; } #share input { width: 230px; text-align: left; } #share-text { width: 100%; box-sizing: border-box; margin-top: 8px; font: 11px monospace; }
+  #pop-plan, #hits { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.3) transparent; }
+  #sun-key { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); margin-top: 6px; } #sun-key i { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #2654a6, #2654a644 48%, transparent 50%, #f5961e44 52%, #f5961e); }
+  #planbar button.warn { border-color: #ff6a55; }
+  /* ---- Hands and Wii Remote ---- */
+  #cursor { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; transition: opacity .3s; }
+  #cursor[hidden], #hand-badge[hidden] { display: none; }
+  #cursor::before { content: ''; position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; box-sizing: border-box; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px var(--navy), 0 3px 12px rgba(0,0,0,.45); transition: transform .12s, background .12s; }
+  #cursor::after { content: ''; position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px #fff; }
+  #cursor.down::before { transform: scale(.68); background: rgba(237, 104, 26, .55); }
+  #cursor.idle { opacity: .35; }
+  .pointed:not(#practice-box *) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tool.pointed::after { opacity: 1; transform: none; }
+  #hand-badge { position: absolute; left: 16px; bottom: calc(var(--credits, 28px) + 12px); padding: 5px 11px 5px 26px; font-size: 12px; font-weight: 600; border-radius: 999px; z-index: 4; }
+  #hand-badge::before { content: ''; position: absolute; left: 11px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #58c26d; }
+  #hand-badge.off::before { background: #8892a6; }
+  #pop-remote .field { margin: 6px 0; } #pop-remote .field input[type=range] { width: 150px; } #pop-remote .field select { max-width: 180px; }
+  #pop-remote details { margin-top: 6px; } #pop-remote summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  #pop-remote dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 0; font-size: 12px; } #pop-remote dt { font-weight: 600; } #pop-remote dd { margin: 0; color: var(--muted); }
+  #practice-box { position: fixed; inset: 0; z-index: 50; background: rgba(13, 24, 48, .72); }
+  .practice-head { top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; } .practice-end { left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 340px; } .practice-end table { width: 100%; margin-bottom: 12px; } .practice-end td { padding: 3px 0; } .practice-end td + td { text-align: right; font-weight: 600; }
+  .practice-dot, .practice-block, .practice-ring { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; } .practice-dot { background: radial-gradient(#fff 0 5px, var(--accent) 6px); cursor: pointer; } .practice-block { background: var(--accent); border-radius: 8px; cursor: grab; } .practice-ring { width: 84px; height: 84px; margin: -42px 0 0 -42px; border: 3px dashed #fff; }
+  body.grabby canvas { cursor: grab; } body.holding, body.holding canvas { cursor: grabbing !important; } body.placing canvas { cursor: crosshair; }
 </style>
 </head>
 <body>
@@ -132,6 +195,8 @@
     <button class="tool" data-pop="sun" data-label="Shadow study (sun and time)" aria-label="Shadow study (sun and time)" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg></button>
     <button class="tool" id="measure" data-label="Measure distance" aria-label="Measure distance" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l2 2M10 9.5l2 2M13 6.5l2 2"/></svg></button>
     <button class="tool" data-pop="layers" data-label="Layers" aria-label="Layers" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg></button>
+    <button class="tool" data-pop="plan" data-label="Plan: add and change things" aria-label="Plan: add and change things" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z"/><path d="M13.500 7l3.500 3.500"/><path d="M13 20h7"/></svg></button>
+    <button class="tool" id="remote-tool" data-pop="remote" data-label="Hands and Wii Remote" aria-label="Hands and Wii Remote" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.500V4.750a1.600 1.600 0 0 1 3.200 0V10"/><path d="M12.200 10V9a1.500 1.500 0 0 1 3 0v1.500"/><path d="M15.200 10.500V10a1.450 1.450 0 0 1 2.900 0v1.500"/><path d="M18.100 11.500a1.350 1.350 0 0 1 2.700 0V15c0 4-2.600 6.500-6.300 6.500-3 0-4.700-1.200-6.100-3.400L5.300 13.700a1.550 1.550 0 0 1 2.500-1.800L9 13.400"/></svg></button>
     <span class="sep"></span>
     <label class="tool" data-label="Realistic photo view (off: tabletop model)"><input type="checkbox" id="realistic" autocomplete="off" aria-label="Realistic photo view (off: tabletop model)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></label>
     <label class="tool" data-label="Lidar point cloud"><input type="checkbox" id="pointcloud" autocomplete="off" aria-label="Lidar point cloud"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.3" class="fill"/><path d="M16.2 9.1A5 5 0 1 0 17 12"/><path d="M19.4 6.6A9 9 0 1 0 21 12"/><path d="M12 12l6-6"/></svg></label>
@@ -157,6 +222,50 @@
       <button id="solstice" title="Longest day of the year">June 21</button>
     </div>
   </div>
+  <div id="pop-plan" class="panel pop" hidden>
+    <h2>Plan</h2>
+    <p class="muted" style="margin-top:0">Hold a building, street or intersection to move it. Click it for more: turn, raise and stretch a building, change a street’s lanes, pull a new street out of an intersection.</p>
+    <div class="btns"><button data-arm="building" aria-pressed="false">Add building</button></div>
+    <div id="impact" hidden>
+      <table><thead><tr><td></td><td>Today</td><td>Plan</td><td>Change</td></tr></thead><tbody id="impact-rows"></tbody></table>
+      <ul id="impact-checks"></ul>
+      <label class="chk"><input type="checkbox" id="sun-map" autocomplete="off">Sun map: hours of sun gained or lost</label>
+      <div id="sun-key" hidden><span>4 h less</span><i></i><span>4 h more</span></div>
+      <p class="muted note" id="sun-out" role="status"></p>
+    </div>
+    <div id="share" hidden>
+      <label class="field">Name<input id="plan-name" type="text" maxlength="80" placeholder="Campus plan" autocomplete="off"></label>
+      <div class="btns"><button id="share-link">Copy link</button><button id="share-picture">Picture</button><button id="share-save">Save file</button><button id="share-geo">GeoJSON</button></div>
+      <textarea id="share-text" readonly hidden rows="3" aria-label="Link to this plan"></textarea>
+    </div>
+    <div class="btns"><button id="share-open">Open a plan file</button><button id="plan-clear" disabled>Clear the plan</button></div>
+    <input type="file" id="share-file" accept=".json,application/json" hidden>
+  </div>
+  <div id="pop-remote" class="panel pop" hidden>
+    <h2>Hands</h2>
+    <label class="chk"><input type="checkbox" id="hand-on" autocomplete="off">Hand control</label>
+    <p class="muted note" id="hand-note" role="status"></p>
+    <div class="field" id="hand-camera-row" hidden><span>Camera</span><select id="hand-camera" aria-label="Camera"></select></div>
+    <div class="field"><span>Hand movement needed</span><input type="range" id="hand-reach" min="1.6" max="4.4" step="0.2" value="2.6" aria-label="Pointer speed" title="Right: small movements cross the screen"></div>
+    <p class="muted" style="margin:4px 0 0">The camera picture is not shown, saved or sent anywhere.</p>
+    <details><summary>Gestures</summary><dl>
+      <dt>Point</dt><dd>moves the pointer; past the edge of the screen moves the map</dd>
+      <dt>Pinch or fist</dt><dd>presses. On a building: hold and drag it. On the ground: drags the map</dd>
+      <dt>Open hand</dt><dd>moves the map</dd>
+      <dt>Other hand</dt><dd>close it to zoom in, open it to zoom out, while you point</dd>
+      <dt>Two open hands</dt><dd>apart or together zooms, sideways turns the view</dd>
+      <dt>Two fists</dt><dd>on a building: twist to turn it, spread to stretch it</dd></dl></details>
+    <h2 style="margin-top:14px">Wii Remote</h2>
+    <button id="wii-connect">Connect Wii Remote</button> <span class="muted" id="wii-battery"></span>
+    <p class="muted note" id="wii-note" role="status"></p>
+    <div class="field"><span>Sensor bar</span><select id="wii-bar" aria-label="Where the sensor bar is"><option value="above">above the screen</option><option value="below">below the screen</option></select></div>
+    <details><summary>Buttons</summary><dl>
+      <dt>A</dt><dd>click; hold on a building to drag it, twist the remote to turn it</dd>
+      <dt>B</dt><dd>hold to drag the map</dd><dt>+ and −</dt><dd>zoom; while holding a building, add or remove a floor</dd>
+      <dt>D-pad</dt><dd>turn and tilt the view</dd><dt>Home</dt><dd>opening view</dd><dt>1</dt><dd>undo</dd><dt>2</dt><dd>Today or Plan</dd></dl></details>
+    <details><summary>First time: pair it in Windows</summary><p class="muted" style="margin:6px 0 0">Open Settings, Bluetooth &amp; devices, Add device, Bluetooth. Press 1 and 2 together on the remote, choose Nintendo RVL-CNT-01, and leave the PIN empty if it asks. Then connect here. For exact pointing put a powered sensor bar by the screen; without one the remote points by motion or tilt.</p></details>
+    <div class="btns"><button id="practice">Practice (1 minute)</button></div>
+  </div>
   <div id="pop-layers" class="panel pop" hidden>
     <h2>Layers</h2>
     <label class="chk"><input type="checkbox" data-layer="buildings" checked>Buildings</label>
@@ -178,6 +287,26 @@
       <details id="pc-stats-box" hidden><summary class="muted">Lidar statistics</summary><table id="pc-stats"></table></details>
     </div>
   </div>
+  <div id="street" class="panel" hidden>
+  <h3 id="st-name"></h3>
+  <p class="muted" id="st-kind"></p>
+  <p id="st-width"></p>
+  <p id="st-traffic"></p>
+  <p class="muted" id="st-source"></p>
+  <div id="st-road">
+    <div id="st-strips" role="group" aria-label="Cross-section, from left to right"></div>
+    <div class="field"><select id="st-type" aria-label="What this strip is"></select><span class="stepper"><button id="st-less" aria-label="Narrower">−</button><input id="st-size" type="number" step="0.1" aria-label="Width in meters"><button id="st-more" aria-label="Wider">+</button></span><span style="white-space:nowrap">m <span id="st-feet"></span></span></div>
+    <div id="st-moves"><button id="st-left" aria-label="Move this strip left">←</button><button id="st-right" aria-label="Move this strip right">→</button><button id="st-turn">Turn around</button><button id="st-drop">Remove strip</button></div>
+    <div class="field"><span>Add a strip</span><select id="st-add" aria-label="Add a strip"><option value="">Choose…</option></select></div>
+  </div>
+  <div id="st-node">
+    <div class="field"><span>Control</span><select id="st-control" aria-label="Control"></select></div>
+    <div class="field"><span>Corner radius, m</span><span class="stepper"><button id="st-rless" aria-label="Sharper corners">−</button><input id="st-radius" type="number" step="0.5" aria-label="Corner radius in meters"><button id="st-rmore" aria-label="Rounder corners">+</button></span></div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="st-zebra">Marked crossings on all sides</label>
+  </div>
+  <p class="muted note" id="st-note"></p>
+  <div class="btns" id="st-btns"><button id="st-remove"></button><button id="st-reset">Reset to today</button></div>
+</div>
   <div id="info" class="panel" hidden>
   <h3 id="info-name"></h3>
   <p class="muted" id="info-type"></p>
@@ -186,9 +315,31 @@
   <p id="info-area"></p>
   <p class="muted" id="info-source"></p>
   <p class="muted" id="info-look"></p>
+  <div id="edit" hidden>
+    <div class="grid">
+      <div class="field wide"><span>Floors</span><span class="stepper"><button id="ed-less" aria-label="One floor less">−</button><input id="ed-floors" type="number" min="1" max="60" step="1" aria-label="Floors"><button id="ed-more" aria-label="One floor more">+</button></span></div>
+      <label>Long, m<input id="ed-long" type="number" step="0.5"></label>
+      <label>Depth, m<input id="ed-deep" type="number" step="0.5"></label>
+      <label>East, m<input id="ed-east" type="number" step="0.5"></label>
+      <label>North, m<input id="ed-north" type="number" step="0.5"></label>
+      <label>Turned, °<input id="ed-turn" type="number" step="1"></label>
+      <label>Use<select id="ed-use"><option value="academic">Academic</option><option value="residential">Residential</option><option value="commercial">Commercial</option><option value="civic">Civic</option><option value="parking">Parking</option><option value="other">Other</option></select></label>
+    </div>
+    <p class="muted note" id="ed-note"></p>
+    <div class="btns"><button id="ed-copy">Duplicate</button><button id="ed-remove">Remove</button><button id="ed-reset" hidden>Reset to today</button></div>
+  </div>
 </div>
 </div>
 
+<div id="planbar" class="panel" role="toolbar" aria-label="Plan" hidden>
+  <button class="tool" id="pb-undo" data-label="Undo (Ctrl+Z)" aria-label="Undo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L3.5 9.5 8 14"/><path d="M4 9.500h10a5.500 5.500 0 0 1 0 11h-4"/></svg></button>
+  <button class="tool" id="pb-redo" data-label="Redo (Ctrl+Y)" aria-label="Redo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4.500 4.500L16 14"/><path d="M20 9.500H10a5.500 5.500 0 0 0 0 11h4"/></svg></button>
+  <div class="seg" role="group" aria-label="What to show"><button id="pb-today">Today</button><button id="pb-plan">Plan</button></div>
+  <span id="pb-count"></span>
+  <button id="pb-impact" hidden>Impact</button>
+</div>
+<div id="drag-note" hidden></div>
+<div id="hand-badge" class="panel" hidden></div>
 <div id="tooltip" hidden></div>
 <div id="notice" class="panel" role="status" hidden></div>
 <div id="google-credits" hidden></div>
@@ -209,8 +360,8 @@
     <div class="muted pct">0%</div>
   </div>
 </div>
-<div id="help">Drag to rotate · right-drag to pan · scroll to zoom · click a building · WASD move · Q/E turn · R/F zoom · Shift faster</div>
-<div id="credits">Map data © OpenStreetMap contributors, Overture Maps Foundation · Floors: UIUC Facilities &amp; Services · Heights, roofs and trees: USGS 3DEP lidar · Colours: USGS/USDA aerial photos · Building fronts: drawn by eye from Wikimedia Commons, University Library, owners' and architects' photos, credited on each building's card</div>
+<div id="help">Drag to rotate · right-drag to pan · scroll to zoom · click a building, hold it to move it · WASD move · Q/E turn · R/F zoom · Shift faster</div>
+<div id="credits">Map data © OpenStreetMap contributors, Overture Maps Foundation · Street outlines and zoning: City of Champaign GIS · Traffic counts: Illinois DOT · Floors: UIUC Facilities &amp; Services · Heights, roofs and trees: USGS 3DEP lidar · Colours: USGS/USDA aerial photos · Building fronts: drawn by eye from Wikimedia Commons, University Library, owners' and architects' photos, credited on each building's card</div>
 <!--APP-->
 </body>
 </html>

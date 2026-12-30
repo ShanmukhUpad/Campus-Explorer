@@ -27,10 +27,13 @@ from shapely.geometry import Point, Polygon
 
 CAMPUS = sys.argv[1]
 HERE = os.path.dirname(os.path.abspath(__file__)); DATA = os.path.join(HERE, '..', 'data')
-data = json.load(open(CAMPUS))
+data = json.load(open(CAMPUS, encoding='utf8'))
 B = data['buildings']
+# Names people use today, where the facilities list and OpenStreetMap still carry the old one (housing.illinois.edu).
+TODAY = {'Food Service Building': 'Illinois Street Residence Halls (ISR)'}
+for b in B: b['n'] = {v: k for k, v in TODAY.items()}.get(b['n'], b['n'])  # so running this again finds the same records
 uiuc = json.load(open(os.path.join(DATA, 'uiuc_floors.json')))
-osm = json.load(open(os.path.join(DATA, 'osm_buildings.json')))
+osm = json.load(open(os.path.join(DATA, 'osm_buildings.json'), encoding='utf8'))
 # Listed under the old Hydrosystems Laboratory's year (1970), but the scan caught its new wing as an unfinished shell.
 HALF_BUILT = {'Civil and Environmental Engineering Building'}
 lidar = json.load(open(os.path.join(DATA, 'lidar_heights.json')))
@@ -130,7 +133,8 @@ for i, b in enumerate(B):
 # ---- calibrate storey heights per category from buildings with both real floors and lidar ------------------------
 per_mid, per_top = defaultdict(list), defaultdict(list)
 for r in rows:
-    if r['fs'] and r['lid_ok'] and not r['low'] and r['f'] >= 1:
+    c = polys[r['i']].centroid  # campus proper only: strip malls and houses farther out are built differently
+    if r['fs'] and r['lid_ok'] and not r['low'] and r['f'] >= 1 and math.hypot(c.x, c.y) < 1000:
         per_mid[r['cat']].append(r['lidar']['mid'] / r['f']); per_top[r['cat']].append(r['lidar']['top'] / r['f'])
 allmid = [v for vs in per_mid.values() for v in vs]; alltop = [v for vs in per_top.values() for v in vs]
 STOREY = {c: median(per_mid[c]) if len(per_mid[c]) >= 8 else median(allmid) for c in set(b['c'] for b in B)}
@@ -169,7 +173,10 @@ for r in rows:
 data['heights'] = ('Floors: UIUC Facilities & Services (Archibus), OpenStreetMap building:levels, published sources '
                    '(tools/floors_lookup.csv), else estimated. Heights: USGS 3DEP lidar, April 2019 '
                    '(IL_8County_PlusChampaign_B3_QL1_2019), else OSM/published, else floors x typical storey.')
-json.dump(data, open(CAMPUS, 'w'), separators=(',', ':'))
+for b in B:
+    b['n'] = TODAY.get(b['n'], b['n'])
+    if b['n'] == 'Illinois Street Residence Halls (ISR)': b['c'], b['yr'] = 'residential', 2020  # yr: rebuilt (fs.illinois.edu)
+json.dump(data, open(CAMPUS, 'w', encoding='utf8'), separators=(',', ':'), ensure_ascii=False)
 
 # ---- report ---------------------------------------------------------------------------------------------------------
 print('storey height used for estimates (median lidar roof / floors):',

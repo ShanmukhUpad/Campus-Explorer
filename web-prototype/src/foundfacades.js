@@ -27,13 +27,13 @@ const nugent = (f) => { // brick with stone lintels, a pale top floor with wide 
   f.belt(3.35, 0.25); for (let k = 0; k < n; k++) f.row(0.75 + k * 3.27, 1.85, 1.7, 4.3, '2x2 white lintel');
   f.box(-h, h, top, t - 0.05, 0, 0.1, 'panel').row(top + 0.5, 2.0, 2.9, 4.3, '3x2 white blue bare', { d: 0.16, look: 'panel' });
 };
-const whiteHall = (f, end) => { // white bands of windows between brick ends, open ground floor on columns
+export const whiteHall = (f, end) => { // white bands of windows between brick ends, open ground floor on columns
   const h = f.L / 2, t = f.eave(), a = -h + end, b = h - end;
   f.patch(a, b, 2.9, t, 'white', 0.08).patch(a, b, 0, 2.9, 'dark', 0.05).box(a, b, 2.75, 3.0, 0, 0.35, 'white').box(a, b, t - 0.25, t + 0.1, 0, 0.3, 'white');
   for (const y of [4.0, 6.85, 9.7]) f.row(y, 1.45, 2.05, 2.35, '3x2 dark bare', { from: a, to: b, d: 0.12, look: 'white' });
   for (let u = a + 1.2; u < b; u += 4.7) f.tube(u, 0.2, 0, 2.8, 0.2, 0.2, 'smooth');
 };
-const HALL = { wall: 'brick', roof: [2, 2], cornice: [0.3, 0.15, 'white'] };
+export const HALL = { wall: 'brick', roof: [2, 2], cornice: [0.3, 0.15, 'white'] };
 
 // ---------- ECEB: dark red terracotta with sunshades ----------
 const shaded = (f, u0, u1, top) => { // three floors of glass behind bars
@@ -48,6 +48,47 @@ const isr = (f) => {
   f.patch(a, b, 0.5, 13.7, 'bluep', 0.05).belt(0, 0.5, 0.15, 'concrete', a, b);
   for (let k = 0; k < 5; k++) f.row(0.95 + k * 2.6, 1.55, p - 0.35, p, '1x2 white blue bare', { n, from: a, to: b, d: 0.1, look: 'bluep' });
   for (let i = 0; i <= n; i++) { const u = a + i * p; if (i % 2) f.box(u - 0.28, u + 0.28, 0.5, 13.7, 0, 0.18, 'white'); else f.box(u - 0.09, u + 0.09, 0.5, 13.7, 0, 0.5, 'white'); }
+};
+
+// ---------- Illinois Street Residence Halls: dining and student center (rebuilt 2018-2020 by Booth Hansen) ----------
+/** A wall of tall narrow panes between light metal bars, the cross bars at changing heights, a dark band at the upper floor. */
+const isrGlass = (f, u0, u1, y0, y1, floor, d) => {
+  const n = Math.max(1, Math.round((u1 - u0) / 1.05)), p = (u1 - u0) / n, lower = floor - y0 > 1;
+  f.patch(u0, u1, y0, y1, 'iron', d - 0.02);
+  for (let i = 0; i < n; i++) {
+    const a = u0 + i * p; f.strip(a, a + p, a + p / 2, p, floor + 0.35, p - 0.12, y1 - floor - 0.45, ['1x3 grey bare', '1x2 grey bare', '1x4 grey bare', '1x2 grey blue bare', '1x3 grey blue bare'][(i * 3 + (i >> 2)) % 5], d, i, 'iron');
+    if (lower) f.strip(a, a + p, a + p / 2, p, y0 + 0.1, p - 0.12, floor - y0 - 0.3, i % 3 ? '1x1 grey bare' : '1x2 grey bare', d, i, 'iron');
+  }
+  for (let i = 0; i <= n; i++) { const u = u0 + i * p; f.box(u - 0.05, u + 0.05, y0, y1, d, d + 0.16, 'silver'); }
+  if (lower) f.box(u0, u1, floor - 0.2, floor + 0.3, d, d + 0.1, 'steel');
+};
+/** Precast wall panels: tall slabs with staggered joints. */
+const slabs = (f, u0, u1, y0, y1, d = 0) => {
+  f.box(u0, u1, y0, y1, d - 0.3, d + 0.03, 'precast'); const n = Math.max(1, Math.round((u1 - u0) / 1.3)), p = (u1 - u0) / n;
+  for (let i = 0; i < n; i++) { const a = u0 + i * p, y = y0 + (y1 - y0) * [0.62, 0.34, 0.78, 0.5][i % 4]; if (i % 3 === 1) f.patch(a, a + p, y0, y, 'precast2', d + 0.04); f.patch(a, a + p, y - 0.03, y + 0.03, 'joint', d + 0.05); if (i) f.patch(a - 0.03, a + 0.03, y0, y1, 'joint', d + 0.05); }
+};
+const ISR_TOP = 8.9, ISR_SOFFIT = 8.2, ISR_FLOOR = 2.5, ISR_GREEN = [ // planted roof beds, off the 2023 aerial photo: [west, east, north, south]
+  [451.2, 455.4, -322.8, -313.4], [458.8, 476.4, -323, -315], [489.8, 498.2, -324, -301.4], [451.2, 455.4, -307.6, -298.6], [458.8, 477, -310, -293.4], [466.2, 477, -289.4, -280],
+  [451.6, 457.2, -282.8, -278.2], [461.6, 477, -279, -273], [455.2, 477, -273, -269.4], [472, 477, -269.4, -264], [451.8, 471.6, -265.8, -258.8]];
+const isrDining = (at, k) => {
+  const f = at(474.65, -330.5, 'N', 60.3, ISR_TOP), h = 30.15, T = ISR_TOP, S = ISR_SOFFIT, back = -4.2, side = 28.1, floor = ISR_FLOOR; // u: -30 east end, +30 west end
+  f.box(-h, h, S, T + 0.12, -11.6, 0.05, 'silver'); // the roof reaches over the sidewalk
+  k.add(block(2.2, T + 0.12 - S, 15.2, 445.55, S, -322.8), 'silver'); k.add(block(2.6, T + 0.12 - S, 35, 503.75, S, -313.4), 'silver');
+  for (const u of [-27.2, -16, -3.9, 6.3, 16.4, 26.9]) { f.box(u - 0.55, u + 0.55, 0, S, -2.5, -0.9, 'precast'); for (const y of [2.4, 5.2]) f.box(u - 0.56, u + 0.56, y, y + 0.05, -2.51, -0.89, 'joint'); }
+  // East block: glass above a stone wall. Then the entrance, set back 7 m. Then two floors of glass.
+  slabs(f, -side, -13.9, 0, floor + 0.1, back); isrGlass(f, -side + 0.5, -13.9, floor, S, floor, back); f.box(-side, -side + 0.6, 0, S, back - 0.3, back + 0.12, 'precast');
+  isrGlass(f, -13.9, -5.6, 0.1, S, floor + 0.3, back - 7); f.win(-9.7, 0.1, 3.4, 2.3, '4x1 grey door bare', back - 6.8, 'iron');
+  const left = at(488.55, -322.8, 'W', 7, S), right = at(480.25, -322.8, 'E', 7, S); // the two sides of the entrance
+  slabs(left, -3.5, 3.5, 0, floor + 0.1); slabs(left, -3.5, 0.2, floor, S); isrGlass(left, 0.2, 3.5, floor, S, floor, 0.02);
+  slabs(right, -3.5, 3.5, 0, S); right.win(-0.8, 3.3, 0.6, 2.6, '1x1 grey bare', 0.09, 'precast').win(1.2, 3.3, 0.6, 2.6, '1x1 grey bare', 0.09, 'precast');
+  f.box(-5.6, -4.8, 0, S, back - 0.4, back + 0.12, 'precast'); isrGlass(f, -4.8, side - 1.3, 0.1, S, floor, back); f.box(side - 1.3, side, 0, S, back - 0.4, back + 0.12, 'precast');
+  // West side: stone with three slit windows and a door.
+  const w = at(446.55, -320.75, 'W', 11.5, S); slabs(w, -5.75, 5.75, 0, S); for (const u of [-3.4, -0.6, 2.4]) w.win(u, 4.0, 0.75, 2.9, '1x1 grey bare', 0.09, 'precast'); w.win(-0.9, 0.1, 2.2, 2.9, '3x2 grey door bare', 0.1, 'precast');
+  slabs(at(445.6, -315.05, 'N', 2.2, S), -1.1, 1.1, 0, S); // closes the corner to the link
+  const e = at(502.75, -311.2, 'E', 30.4, S); slabs(e, -15.2, 9.8, 0, S); slabs(e, 9.8, 15.2, 0, floor + 0.1); isrGlass(e, 9.8, 14.7, floor, S, floor, 0.02);
+  f.box(-6.2, 1.6, 0.42, 0.62, 1.0, 1.7, 'concrete'); for (const u of [-5.9, -3.4, -1.1, 1.3]) f.box(u - 0.25, u + 0.25, 0, 0.42, 1.05, 1.65, 'concrete'); // the long bench
+  for (const [a, b, c, d] of ISR_GREEN) { k.add(block(b - a + 0.5, 0.14, d - c + 0.5, (a + b) / 2, T, (c + d) / 2), 'silver'); k.add(block(b - a, 0.26, d - c, (a + b) / 2, T, (c + d) / 2), 'sedum'); }
+  for (const [x, z] of [[483.8, -302], [487.2, -309.8], [486.2, -288.8], [485.6, -280.6], [484.2, -270], [487.2, -256.8], [463.2, -267.2]]) { k.add(block(2.1, 0.4, 2.1, x, T, z), 'silver'); k.add(block(1.7, 0.45, 1.7, x, T, z), 'bluep'); }
 };
 
 const speech = (f) => { // two brick bands on piers, windows standing back between them
@@ -167,6 +208,15 @@ export const FOUND = {
     },
     'S#1 E#1 W#0 N#0 E#0': (f) => { f.belt(0, 4.4, 0.12, 'smooth'); if (f.L > 24 || f.nz < -0.5) return; f.row(1.1, 2.7, 3.5, 5, '4x2 dark blue bare', { d: 0.16, look: 'smooth' }); for (const y of [5.9, 10.2, 14.5]) f.row(y, 2.0, 1.35, 2.9, '2x2 dark blue sill'); },
   } },
+  // The scan counts from the ground at the back, 1.2 m above the Green Street sidewalk; `lift` gives the front its real height.
+  // The east wall towards the lawn and the brick parts (service wing, Illinois Street side) are plain: no photo shows more.
+  'Illinois Street Residence Halls (ISR)': { wall: 'brick', roof: [2, 2], lift: (x, y, z) => (x < 438.7 ? y + 0.7 : y > 6.5 || x < 445 ? y + 1.2 : y), faces: {
+    'N#0 W#2': (f) => f.open(), 'E#0': (f) => { f.open(); const c = f.z0 + (f.rz * f.L) / 2; f.fill(0, 5.95, 0, -f.L / 2, -(-296 - c)); }, // the old wing along the lawn
+    'S#0': (f) => { const h = f.L / 2; f.open().box(-h, h, ISR_SOFFIT, ISR_TOP + 0.05, -1, 0.7, 'silver'); isrGlass(f, -h, h, 0.2, ISR_SOFFIT, 3.1, 0); }, // courtyard side, facing Wardall Hall
+    'W#1': (f) => slabs(f, -f.L / 2, f.L / 2, 0, f.eave() - 0.1, 0.05),
+    'N#2': (f) => { const h = f.L / 2; slabs(f, -h, h, 0, f.eave() - 0.05, 0.05); for (const u of [-1.9, 0, 1.6]) f.win(u, 3.1, 1.0, 1.5, '1x1 grey bare', 0.12, 'precast'); },
+    'S#2': (f) => { ribbon(f, -5, 5, 0.3, 3.1, 1.7, '1x2 white blue bare', 'iron', 0.1); f.win(0, 0.1, 3.4, 2.5, '4x1 white door', 0.16, 'iron'); }, // Illinois Street entrance, under the white canopy
+  }, extra: isrDining },
   'Townsend Hall': { wall: 'brick', roof: [2, 2], faces: { 'N>30 S>30 E>30 W>30': isr } },
   'Chemical & Life Sciences Building A': { wall: 'brick', roof: [0, 0], faces: {
     'E#0': (f) => { // Goodwin Avenue: slit windows, a ribbon of glass, a white top edge; glass lobby beside the passage

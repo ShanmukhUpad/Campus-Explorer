@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { builtOver } from './newbuildings.js';
 import { unpack } from './roofs.js';
 
 // Small seeded random number generator, so the trees look the same every time you load the page.
@@ -162,7 +163,7 @@ export function buildTrees(bytes, ground = () => 0) {
       crown: new THREE.Matrix4().compose(new THREE.Vector3(x, y + base, z), q, new THREE.Vector3(r, h - base, r)),
       wood: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(Math.max(h, r * 2.2), h, Math.max(h, r * 2.2))),
       colour: new THREE.Color() };
-  });
+  }).filter((t) => !builtOver(t.x, t.z));
   const count = names.map((_, k) => trees.reduce((s, t) => s + (t.form === k), 0));
 
   const inst = (geometry, material, max, name) => {
@@ -182,10 +183,12 @@ export function buildTrees(bytes, ground = () => 0) {
   const caster = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const shadows = names.map((s, k) => { const m = inst(crown(s, 1), caster, count[k], `shadow-${s}`); m.castShadow = true; m.receiveShadow = false; return m; });
   const bareShadows = names.map((s, k) => { if (s === 'conifer') return null; const m = inst(wood(s, 3, 3), caster, count[k], `shadow-bare-${s}`); m.castShadow = true; m.receiveShadow = false; return m; });
-  const nth = names.map(() => 0);
-  for (const t of trees) { const i = nth[t.form]++; shadows[t.form].setMatrixAt(i, t.crown); bareShadows[t.form]?.setMatrixAt(i, t.wood); }
-
-  names.forEach((_, k) => { shadows[k].count = nth[k]; if (bareShadows[k]) bareShadows[k].count = nth[k]; });
+  const fillShadows = () => {
+    const nth = names.map(() => 0);
+    for (const t of trees) { if (t.hidden) continue; const i = nth[t.form]++; shadows[t.form].setMatrixAt(i, t.crown); bareShadows[t.form]?.setMatrixAt(i, t.wood); }
+    names.forEach((_, k) => { for (const m of [shadows[k], bareShadows[k]]) if (m) { m.count = nth[k]; m.instanceMatrix.needsUpdate = true; } });
+  };
+  fillShadows();
 
   let winter = false, dirty = true, showShadow = true;
   const last = { p: new THREE.Vector3(1e9, 0, 0), q: new THREE.Quaternion(), fov: 0 };
@@ -206,7 +209,7 @@ export function buildTrees(bytes, ground = () => 0) {
     for (const m of all) m.count = 0;
     for (const t of trees) {
       ball.center.set(t.x, t.h * 0.5, t.z); ball.radius = t.h * 0.6 + t.r + 15; // margin for turning until the next sort
-      if (!frustum.intersectsSphere(ball)) continue;
+      if (t.hidden || !frustum.intersectsSphere(ball)) continue;
       const d = Math.hypot(camera.position.x - t.x, camera.position.y, camera.position.z - t.z) * (11 / Math.max(7, t.h)), l = d < NEAR ? 0 : d < MID ? 1 : 2;
       if (winter && !t.evergreen) { const b = branches[t.form][l === 0 ? 0 : 1]; b.setMatrixAt(b.count++, t.wood); continue; }
       const c = crowns[t.form][l]; c.setMatrixAt(c.count, t.crown); c.setColorAt(c.count++, t.colour);
@@ -216,6 +219,13 @@ export function buildTrees(bytes, ground = () => 0) {
   };
   /** Call together with a shadow map refresh. */
   group.userData.castShadows = () => { showShadow = true; };
+  /** Takes out the trees a plan builds over: test(tree) says which, null brings all back. Returns how many are out. */
+  group.userData.setHidden = (test) => {
+    let changed = false, out = 0;
+    for (const t of trees) { const h = !!test && test(t); if (h) out++; if (h !== !!t.hidden) { t.hidden = h; changed = true; } }
+    if (changed) { dirty = true; fillShadows(); }
+    return out;
+  };
 
   group.userData.setSeason = (s) => {
     winter = s === 3; dirty = true;
@@ -232,6 +242,6 @@ export function buildTrees(bytes, ground = () => 0) {
   };
   group.userData.setSeason(1);
   group.userData.count = n;
-  group.userData.box = new THREE.Box3(new THREE.Vector3(-1000, 0, -1000), new THREE.Vector3(1000, 45, 1000));
+  group.userData.box = new THREE.Box3().setFromPoints(trees.map((t) => new THREE.Vector3(t.x, t.h, t.z)));
   return group;
 }
