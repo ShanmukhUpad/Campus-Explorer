@@ -200,7 +200,7 @@ export function createFooting({ layer, ground, groundAt, data, box: [X0, Z0, X1,
 }
 
 // ---------- The mode itself ----------
-const SPEED = 4, RUN = 3, AHEAD = 30, GLIDE = 1.2; // m/s: brisk, because campus is 3 km long; how far ahead the point that focus, haze and shadows go by lies; seconds
+const SPEED = 8, RUN = 3, AHEAD = 30, GLIDE = 1.2; // m/s: far quicker than a real walk, because campus is 3 km long; how far ahead the point that focus, haze and shadows go by lies; seconds
 const clamp = THREE.MathUtils.clamp, ease = (k) => k * k * k * (k * (k * 6 - 15) + 10);
 
 export function createWalk(world) {

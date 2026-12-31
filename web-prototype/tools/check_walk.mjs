@@ -53,7 +53,7 @@ function wander(start, frames, speed, dt, what) {
   return p;
 }
 const near = (id, r = 0) => { const s = layer.now(id, layer.planOn ? undefined : null), b = bounds(s.rings[0]); return foot.nearest(b.x0 - r + rnd() * (b.x1 - b.x0 + 2 * r), b.z0 - r + rnd() * (b.z1 - b.z0 + 2 * r)); };
-function around(ids, what, frames = 160) { for (const id of ids) for (const [speed, dt] of [[4, 1 / 60], [12, 0.1]]) { const p = near(id, 3); ok(p && !foot.inside(p.x, p.z), `${what}: no free spot beside ${id}`); if (p) wander(p, frames, speed, dt, what); } }
+function around(ids, what, frames = 160) { for (const id of ids) for (const [speed, dt] of [[8, 1 / 60], [24, 0.1]]) { const p = near(id, 3); ok(p && !foot.inside(p.x, p.z), `${what}: no free spot beside ${id}`); if (p) wander(p, frames, speed, dt, what); } }
 const some = Array.from({ length: 60 }, () => layer.ids[Math.floor(rnd() * layer.ids.length)]), names = ['Lincoln Hall', 'Foellinger Auditorium', 'Illini Union', 'Altgeld Hall', 'Engineering Hall', 'Main Library', 'State Farm Center'].map(idOf).filter(Boolean);
 around([...names, ...some], 'today');
 
@@ -83,7 +83,7 @@ ok(tried > 50 && slid === tried, `slides along ${slid} of ${tried} walls`);
 
 // ---- Heights and ways ----
 /** Walks through a list of places and says how close to the last one it came, and the lowest and highest ground on the way. */
-function route(pts, speed = 4) {
+function route(pts, speed = 8) {
   const [x, z] = pts[0], p = { x, z, foot: foot.height(x, z), land: true }; p.land = p.foot === creek.dip(x, z); let lo = p.foot, hi = p.foot, stepUp = 0;
   for (const [X, Z] of pts.slice(1)) for (let i = 0; i < 900; i++) { const dx = X - p.x, dz = Z - p.z, d = Math.hypot(dx, dz); if (d < 0.3) break; const k = Math.min(1, (speed / 60) / d), y = p.foot; foot.move(p, dx * k, dz * k); stepUp = Math.max(stepUp, Math.abs(p.foot - y)); lo = Math.min(lo, p.foot); hi = Math.max(hi, p.foot); }
   return { gap: Math.hypot(pts.at(-1)[0] - p.x, pts.at(-1)[1] - p.z), lo, hi, stepUp, p };
@@ -117,7 +117,7 @@ ok(gates > 1, `${gates} openings in the hedge`);
 let kerbs = 0; for (const q of m.streets.streets) { // straight over 200 streets, kerbs and all: level, and at full speed
   if (kerbs >= 200) break; const i = (q.p.length >> 2) * 2 - 2; if (i < 0) continue; const l = Math.hypot(q.p[i + 2] - q.p[i], q.p[i + 3] - q.p[i + 1]) || 1, x = (q.p[i] + q.p[i + 2]) / 2, z = (q.p[i + 1] + q.p[i + 3]) / 2, ux = -(q.p[i + 3] - q.p[i + 1]) / l, uz = (q.p[i + 2] - q.p[i]) / l;
   let clear = true; for (let d = -12; d <= 12; d += 0.4) clear &&= foot.free(x + ux * d, z + uz * d); if (!clear || Math.abs(x) > 1500 || creek.dip(x, z) < 0) continue; kerbs++; const p = { ...foot.nearest(x - ux * 11, z - uz * 11) }, x0 = p.x, z0 = p.z; let bump = 0;
-  for (let k = 0; k < 300; k++) { const y = p.foot; foot.move(p, (ux * 4) / 60, (uz * 4) / 60); bump = Math.max(bump, Math.abs(p.foot - y)); } ok(bump < 0.02 && Math.abs(Math.hypot(p.x - x0, p.z - z0) - 20) < 0.05, `crossing ${q.n || q.id}: bump of ${bump.toFixed(2)} m, went ${Math.hypot(p.x - x0, p.z - z0).toFixed(1)} of 20 m`); }
+  for (let k = 0; k < 150; k++) { const y = p.foot; foot.move(p, (ux * 8) / 60, (uz * 8) / 60); bump = Math.max(bump, Math.abs(p.foot - y)); } ok(bump < 0.02 && Math.abs(Math.hypot(p.x - x0, p.z - z0) - 20) < 0.05, `crossing ${q.n || q.id}: bump of ${bump.toFixed(2)} m, went ${Math.hypot(p.x - x0, p.z - z0).toFixed(1)} of 20 m`); }
 ok(kerbs > 100, `only ${kerbs} streets crossed`);
 const [cx0, cx1, cz0, cz1] = m.COURT.box, pit = foot.nearest((cx0 + cx1) / 2, (cz0 + cz1) / 2); ok(pit && foot.height(pit.x, pit.z) > -0.1 && !(pit.x > cx0 && pit.x < cx1 && pit.z > cz0 && pit.z < cz1), 'a click into the library\u2019s sunken court does not end beside it');
 for (let i = 0; i < 12; i++) { const a = i * 0.5236, p = wander({ ...foot.nearest((cx0 + cx1) / 2 + Math.cos(a) * 18, (cz0 + cz1) / 2 + Math.sin(a) * 18) }, 300, 12, 0.1, 'library plaza'); ok(p.foot > -5 && !(p.x > cx0 && p.x < cx1 && p.z > cz0 && p.z < cz1), 'fell into the library\u2019s court'); }
@@ -136,7 +136,7 @@ const same = () => { const e = from(); return e.length === start.length && e.eve
 ok(!walk.click(800, 450, 'mouse'), 'a click is used without the button'); walk.arm(true); ok(walk.armed && page.walk.attr['aria-pressed'] === 'true', 'the button does not arm'); esc(); ok(!walk.armed && same(), 'Esc while choosing');
 walk.arm(true); ok(walk.click(800, 450, 'mouse') && walk.on && !controls.enabled && pointer.look, 'the click does not start walking'); run(1.3);
 ok(Math.abs(camera.position.y - m.EYE) < 0.35 && Math.abs(dist() - 30) < 1e-6 && camera.position.distanceTo(new THREE.Vector3(-8, 1.7, -28)) < 4, `lands at ${camera.position.toArray().map((v) => v.toFixed(1))}`);
-const lookDir = () => camera.getWorldDirection(new THREE.Vector3()), d0 = lookDir(); ok(Math.abs(Math.atan2(d0.x, d0.z) - Math.atan2(257, -498)) < 0.02, 'looks another way than before'); const p0 = camera.position.clone(); m.pressed.held.add('fwd'); run(2); m.pressed.held.clear(); const gone = camera.position.clone().sub(p0); ok(Math.abs(gone.length() - 8) < 0.8 && gone.normalize().dot(d0) > 0.99, 'walks another way than it looks');
+const lookDir = () => camera.getWorldDirection(new THREE.Vector3()), d0 = lookDir(); ok(Math.abs(Math.atan2(d0.x, d0.z) - Math.atan2(257, -498)) < 0.02, 'looks another way than before'); const p0 = camera.position.clone(); m.pressed.held.add('fwd'); run(2); m.pressed.held.clear(); const gone = camera.position.clone().sub(p0); ok(Math.abs(gone.length() - 16) < 1.6 && gone.normalize().dot(d0) > 0.99, 'walks another way than it looks');
 run(1); const still = from(); run(0.5); ok(from().every((v, i) => v === still[i]), 'never comes to rest'); // or the picture would be drawn for ever
 pointer.look(300, 0); run(1); const d1 = lookDir(); ok(d1.x * d0.z - d1.z * d0.x > 0.1, 'dragging right does not turn left'); pointer.look(0, 5000); run(1); ok(lookDir().y < 0.97 && lookDir().y > 0.9, 'looks too far up');
 model.set([['b', '+9', { ring: [me().x - 12, me().z - 9, me().x + 12, me().z - 9, me().x + 12, me().z + 9, me().x - 12, me().z + 9], f: 3 }]]); walk.sync(); ok(!foot.inside(me().x, me().z) && !walk.footing.inside(me().x, me().z) && walk.on && said.includes('stepped aside'), 'left inside a building put on top of you');
