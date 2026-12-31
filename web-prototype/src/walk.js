@@ -308,10 +308,10 @@ export function createWalk(world) {
 
   // ---- Looking and walking ----
   const nod = (v) => clamp(v, -1.2, 1.3);
-  function look(dx, dy) { const k = (camera.fov * RAD) / window.innerHeight; yawTo += dx * k; pitchTo = nod(pitchTo + dy * k); } // what you take hold of stays under the finger
+  function look(dx, dy) { const k = (camera.fov * RAD) / window.innerHeight; yawTo -= dx * k; pitchTo = nod(pitchTo - dy * k); } // mouse and touch: you turn the way you drag
   /** What hands and the remote do while walking; the same names as `view` in main.js, so remotes.js only has to pick one. */
   const remote = {
-    pan(dx, dy) { look(dx * window.innerWidth, dy * window.innerHeight); },
+    pan(dx, dy) { look(-dx * window.innerWidth, -dy * window.innerHeight); }, // a hand takes hold of the view: it goes along with the hand
     push(px, py, dt) { yawTo -= px * 1.3 * dt; pitchTo = nod(pitchTo - py * 0.7 * dt); },
     orbit(across, down) { yawTo += across * 0.6; pitchTo = nod(pitchTo + down * 0.6); },
     zoom() {}, home: stop,

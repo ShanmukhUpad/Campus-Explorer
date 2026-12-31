@@ -24,7 +24,7 @@ The aim: move a building, then stand on the sidewalk in front of it. Prompted by
   Already in place: shadow map only on change, instancing, detail levels, mipmaps, dither, multisampling only in the scene pass. Skipped: smaller vertex
   formats (the plan code edits those arrays), occlusion culling (little is hidden from above, no compute shaders in WebGL2), deferred shading and depth
   prepass (one light), building detail levels (already simple), BVH for picking (only on hover and click). The skipped ones were not measured.
-- **Walk mode** (`walk.js`): button, click a spot, eyes at 1.7 m, 8 m/s (Shift: 2x). Walls are whatever stands now, planned buildings included; tree trunks, signs and
+- **Walk mode** (`walk.js`): button, click a spot, eyes at 1.7 m, 8 m/s (Shift: 2x). Mouse and touch turn the way you drag (the user's wish); an open hand pulls the view. Walls are whatever stands now, planned buildings included; tree trunks, signs and
   shelter posts of the bus layer don't block. The first walk after a page load freezes for up to about 1 s on the way down (a shader prepared late).
   Tested with made-up input only: never on a real phone, with a real hand or a real Wii Remote.
 - **Grass** (`grass.js`): blades within about 40 m of a camera below about 25 m, only where the aerial photo shows lawn. Costs about 0.8-2.2 ms a frame down there
