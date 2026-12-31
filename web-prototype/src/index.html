@@ -200,6 +200,7 @@
   /* ---- Walking ---- */
   #walk-stick { position: absolute; left: 22px; bottom: 112px; width: 116px; height: 116px; border-radius: 50%; background: rgba(25, 40, 74, .45); border: 2px solid rgba(255,255,255,.55); z-index: 4; touch-action: none; user-select: none; }
   @media (max-width: 640px) { /* phones: every button within reach, and nothing under the credits, which take several lines there */
+    .setup .practice-head { top: 21%; bottom: auto; width: 86vw; } /* between the dots, not on one */
     #lookbar { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); }
     #help, #planbar { bottom: calc(var(--credits, 28px) + 10px); } #help { border-radius: 14px; } #notice { bottom: calc(var(--credits, 28px) + 72px); } #walk-stick { bottom: calc(var(--credits, 28px) + 84px); }
   }

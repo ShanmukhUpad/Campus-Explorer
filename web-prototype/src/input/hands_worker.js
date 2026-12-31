@@ -6,11 +6,15 @@ import './own_site_only.js';
 import { FaceDetector, FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 
 let finder = null, last = 0, how = null, loads = 0;
+/** Can this browser draw off-screen in the background? The library needs it to read pictures. iPhones can from iOS 17 on. */
+function canDraw() { try { const gl = new OffscreenCanvas(1, 1).getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return !!gl; } catch { return false; } }
 async function start(base, find) {
   how = [base, find];
+  if (!canDraw()) throw new Error('this browser is too old for it. On an iPhone or iPad it needs iOS 17 or newer.');
   const files = await FilesetResolver.forVisionTasks(base, true); // the module build: workers of this kind cannot load the other one
   files.wasmLoaderPath += `?${++loads}`; // the loader does its work only the first time an address is loaded, and this may be a restart
-  const options = (file) => ({ baseOptions: { modelAssetPath: `${base}/${file}`, delegate: 'CPU' }, runningMode: 'VIDEO' }); // the graphics chip is busy with the campus: there it takes three times as long
+  const options = (file) => ({ baseOptions: { modelAssetPath: `${base}/${file}`, delegate: 'CPU' }, runningMode: 'VIDEO',
+    canvas: new OffscreenCanvas(1, 1) }); // the library picks one by the browser's name, and wrongly asks for the page (`document`) in Chrome, Edge and Firefox on iPhones. CPU: the graphics chip is busy with the campus: there it takes three times as long
   finder = find === 'eyes' ? await FaceDetector.createFromOptions(files, { ...options('face_finder.tflite'), minDetectionConfidence: 0.5 })
     : await HandLandmarker.createFromOptions(files, { ...options('hand_landmarker.task'), numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.6 });
 }

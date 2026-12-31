@@ -16,6 +16,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const KEYS = ['lens', 'hand', 'pitch', 'yaw', 'cx', 'cy', 'dot', 'eye', 'sight'];
 //             lens width  hand size  camera tilt    camera place    dot size  which eye  how far along the line of sight people aim
 const GUESS = [Math.log(0.72), 0, 0, 0, 0, 0.008, Math.log(0.000255), 0, 1];
+// A phone packs its dots closer together (about 153 to the inch) than a computer's screen.
+if (globalThis.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600) GUESS[6] = Math.log(0.000166);
 const DOUBT = [0.22, 0.12, 0.2, 0.1, 0.03, 0.03, 0.15, 0.7, 0.3]; // how far from the guess is still likely
 
 /** The measurements of one picture that everything below is worked out from. eyes: two points in the picture, or null. */

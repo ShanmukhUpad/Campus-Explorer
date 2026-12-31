@@ -79,6 +79,8 @@ Read this first; older sections below describe the 1 km circle (1,072 buildings)
   photo of a real hand moved to test spots was 0 to 10 px off. The user tried it: better, not perfect yet (no details given).
   "Pointing" is now the default and only a flat open hand pans, because a finger aimed at the camera used to be read as a fist.
 - The point looked at can't leave the model any more (`stayOnTable` in `main.js`): pointing past the edge once flew the view off into the sky.
+- Chrome, Edge and Firefox on iPhones: MediaPipe judges by the browser's name and asks for `document`, which a worker lacks. So `hands_worker.js` hands it a canvas. Needs iOS 17;
+  tested with a faked browser name only, not on a real iPhone.
 - MediaPipe's loader file works once per address, so every finder needs its own (`?1`, `?2` in `hands_worker.js`).
 - **Floors** for University buildings in the new area: the list of the old area is used, because the Facilities & Services server gave no answer on
   2026-12-30. Rerun `fetch_uiuc_floors.py`, then `enrich_buildings.py`, when it is back.
