@@ -1,0 +1,14 @@
+# Puts the assistant's relay online: npx wrangler@4.177.0 deploy   (from this folder; see README)
+name = "campus-assistant"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counter"]

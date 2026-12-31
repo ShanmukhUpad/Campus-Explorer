@@ -1,0 +1,60 @@
+{
+  "about": "Facts for the assistant that the map data lacks. Every entry has its source; what is not here is unknown, not 'no'. Buildings are named by University number (id) or by their name in campus.json (n).",
+  "sources": {
+    "nr": "National Register of Historic Places, listings in Champaign County: https://en.wikipedia.org/wiki/National_Register_of_Historic_Places_listings_in_Champaign_County,_Illinois (records: https://npgallery.nps.gov/AssetDetail/NRIS/<ref>)",
+    "campus": "University of Illinois news bureau, listed campus buildings: https://news.illinois.edu/campus-works-to-preserve-history-of-its-architecture/",
+    "space": "UIUC Facilities & Services Space Management Plan, with chapters of the 2017 Campus Master Plan: https://docs.fs.illinois.edu/wp-content/uploads/2023/03/FS_Space_Management_Plan.pdf",
+    "bot": "University of Illinois Board of Trustees, March 19, 2026, item 32: https://www.trustees.uillinois.edu/trustees/agenda/March-19-2026/32-Mar-26-Approve-UIUC-Project-Budget-PSC-Amend-Ikenberry-Res-Hall.docx"
+  },
+  "listed": [
+    { "id": "0026", "ref": "70000229", "year": 1970, "as": "Altgeld Hall" },
+    { "id": "0025", "ref": "86003148", "year": 1986, "as": "Chemical Laboratory" },
+    { "id": "0021", "ref": "86003144", "year": 1986, "as": "Military Drill Hall and Men's Gymnasium" },
+    { "id": "0005", "ref": "86003144", "year": 1986, "as": "Military Drill Hall and Men's Gymnasium" },
+    { "id": "0032", "ref": "86003147", "year": 1986, "as": "Natural History Building" },
+    { "id": "0033", "ref": "86003155", "year": 1986, "as": "University of Illinois Astronomical Observatory", "landmark": true },
+    { "id": "0041", "ref": "00000413", "year": 2000, "as": "Library" },
+    { "id": "0060", "ref": "96000097", "year": 1996, "as": "Tina Weedon Smith Memorial Hall" },
+    { "id": "0064", "ref": "02001751", "year": 2003, "as": "Women's Gymnasium" },
+    { "id": "0111", "ref": "02001752", "year": 2003, "as": "Women's Residence Hall-West Residence Hall" },
+    { "id": "0115", "year": null, "as": "Evans Hall", "from": "campus" },
+    { "id": "0125", "ref": "89001728", "year": 1989, "as": "Mumford House" },
+    { "id": "1114", "ref": "01000595", "year": 2001, "as": "University of Illinois Warm Air Research House" },
+    { "n": "Dairy Experimental Round Barns", "ref": "94000030", "year": 1994, "as": "Experimental Dairy Farm Historic District" },
+    { "n": "Alpha Delta Phi", "ref": "90000752", "year": 1990, "as": "Alpha Delta Phi Fraternity House" },
+    { "n": "Alpha Delta Pi", "ref": "00001333", "year": 2000, "as": "Alpha Delta Pi Sorority House" },
+    { "n": "Alpha Phi", "ref": "05001250", "year": 2005, "as": "Alpha Phi Fraternity House-Beta Alpha Chapter" },
+    { "n": "Alpha Rho Chi", "ref": "97000460", "year": 1997, "as": "Alpha Rho Chi Fraternity House" },
+    { "n": "Delta Kappa Epsilon Fraternity", "ref": "90000114", "year": 1990, "as": "Delta Kappa Epsilon Fraternity House" },
+    { "n": "Delta Upsilon", "ref": "90000749", "year": 1990, "as": "Delta Upsilon Fraternity House" },
+    { "n": "Gamma Phi Beta", "ref": "94001270", "year": 1994, "as": "Gamma Phi Beta Sorority House" },
+    { "n": "The Georgian", "ref": "05001260", "year": 2005, "as": "The Georgian" },
+    { "n": "Kappa Delta Ro Fraternity", "ref": "90000750", "year": 1990, "as": "Kappa Delta Rho Fraternity House" },
+    { "n": "Kappa Sigma", "ref": "89001109", "year": 1989, "as": "Kappa Sigma Fraternity House" },
+    { "n": "Phi Delta Theta", "ref": "04000070", "year": 2004, "as": "Phi Delta Theta Fraternity House" },
+    { "n": "Sigma Alpha Epsilon", "ref": "90000113", "year": 1990, "as": "Sigma Alpha Epsilon Fraternity House" },
+    { "n": "Channing-Murray Foundation", "ref": "91000572", "year": 1991, "as": "Unitarian Church of Urbana" }
+  ],
+  "listedButNotMatched": [
+    "Alpha Gamma Delta, 1106 S. Lincoln Ave.", "Alpha Xi Delta, 715 W. Michigan Ave.", "Beta Theta Pi, 202 E. Daniel St.", "Kappa Kappa Gamma, 1102 S. Lincoln Ave.", "Phi Mu, 706 W. Ohio St.", "Nathan C. Ricker House, 612 W. Green St.", "Royer House and Ella Danely Cottage, 801 W. Oregon St."
+  ],
+  "decided": [
+    { "id": "0092", "says": "To be demolished: the trustees approved the project budget for Ikenberry Residence Hall 4 on March 19, 2026, which includes demolishing Taft and Van Doren halls (82,912 gross square feet) for a new hall of about 160,000.", "from": "bot" },
+    { "id": "0091", "says": "To be demolished: the trustees approved the project budget for Ikenberry Residence Hall 4 on March 19, 2026, which includes demolishing Taft and Van Doren halls (82,912 gross square feet) for a new hall of about 160,000.", "from": "bot" }
+  ],
+  "masterPlan": [
+    { "id": "0021", "says": "The 2017 master plan suggests re-using Kenney Gym for recreation, food and student gathering space.", "from": "space" },
+    { "id": "0040", "says": "The 2017 master plan suggests turning it from research space into offices and collaboration space, with a new infill building between it and the Ceramics Building.", "from": "space" },
+    { "id": "0055", "says": "The 2017 master plan suggests turning it from research space into offices and collaboration space, with a new infill building between it and the Transportation Building.", "from": "space" }
+  ],
+  "rules": [
+    { "says": "Net Zero Space Growth policy (since 2015): no renovation, addition, lease or new building may increase the University's total gross floor area. New floor area has to be offset, by demolition or from a 'space bank' of about 100,000 gross square feet (9,300 m²). The Chancellor's Capital Review Committee can grant exceptions.", "from": "space" }
+  ],
+  "protected": [
+    { "n": "Morrow Plots", "why": "National Historic Landmark (research fields)", "box": [58.7, 260.6, 123.6, 349.1] },
+    { "n": "Main Quad", "why": "the central lawn of campus", "box": [-50, -150, 52, 134] },
+    { "n": "Bardeen Quad", "why": "the engineering lawn, with Boneyard Creek", "box": [-59, -539, 56, -409] },
+    { "n": "South Quad", "why": "lawn between David Kinley Hall and Mumford Hall", "box": [-87, 360, 90, 465] },
+    { "n": "Memorial Stadium field", "why": "stadium", "box": [-783.5, 829.5, -711.5, 972] }
+  ]
+}

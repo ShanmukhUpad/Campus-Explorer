@@ -45,6 +45,12 @@ import { createGrass } from './grass.js';
 import { createSigns } from './signs.js';
 import { createMorrow } from './morrow.js';
 import { createBuses } from './buses.js';
+import OFFICIAL from '../data/uiuc_floors.json';
+import HERITAGE from '../data/heritage.json';
+import BUSES from '../data/buses.json';
+import { createLookup } from './assistant/lookup.js';
+import { createActions } from './assistant/actions.js';
+import { createAssistant } from './assistant/panel.js';
 
 const snow = createSnow(); // falling snow, shown in winter
 const [LAT, LON] = campus.center;
@@ -260,7 +266,7 @@ function select(mesh) {
   if (!mesh) { panel.hidden = true; editor?.refresh(); return; }
   const d = { ...mesh.userData, ...mesh.userData.now };
   $('info-name').textContent = d.name || 'Unnamed building';
-  $('info-type').textContent = `${CATEGORY_STYLE[d.category].label} · ${d.kind.replaceAll('_', ' ')}`;
+  $('info-type').textContent = `${CATEGORY_STYLE[d.category].label} · ${(d.kind ?? 'proposal').replaceAll('_', ' ')}`;
   $('info-floors').textContent = floorsText(d);
   $('info-height').textContent = `${d.height.toFixed(1)} m (${(d.height * 3.281).toFixed(0)} ft) tall`;
   $('info-area').textContent = `${Math.round(d.area).toLocaleString()} m² footprint` + (d.year ? ` · built ${d.year}` : '') + (d.rebuilt ? `, rebuilt ${d.rebuilt}` : '');
@@ -357,6 +363,9 @@ $('measure').addEventListener('click', () => {
   $('measure-out').textContent = measuring ? 'Click the first point on the model.' : '';
   renderer.domElement.style.cursor = measuring ? 'crosshair' : '';
 });
+
+/** Measures between two spots on the ground, for the assistant. */
+function measureBetween(...ends) { if (!measuring) $('measure').click(); measureGroup.clear(); measurePts = []; for (const [x, z] of ends) addMeasurePoint(new THREE.Vector3(x, creek.dip(x, z) + 0.5, z)); }
 
 // ---------- Mouse handling ----------
 // A "click" is a press and release without dragging, so rotating the view never selects by accident.
@@ -717,7 +726,13 @@ renderer.setAnimationLoop((time) => {
   if (selected && !overlayOn() && !editor.holding() && buildings.visible) outline.render(camera, selected, look.depth()); // never over the photo or the points, nor while a building is being moved
   snow.render(renderer, camera, controls.target, dt, true); // on top of the painted frame, so flakes stay crisp
 });
-window.__campus = { wake, world, walk, grass, signs, morrow, buses, editor, streets, impact, share, mouse, remotes, view, scene, camera, controls, buildings, flyTo, flyPose, select, renderer, trees, look, sun, THREE, pointcloud, realistic, getRatio: () => ratio }; // handy for debugging in the console
+// ---------- The assistant ----------
+// Its tools use what everything above uses: the plan, the page's own switches and the camera (src/assistant/, assistant/).
+const lookup = createLookup({ data: campus, official: OFFICIAL, heritage: HERITAGE, zoning, buses: BUSES, layer: editor.layer, model: editor.model, streets, green: world.green, trees: trees.userData.list });
+const actions = createActions({ $, lookup, model: editor.model, layer: editor.layer, streets, editor, impact, share, walk, view, camera, controls, buses, box: campus.box, V3: THREE.Vector3, overlayOn, flyPose, select, openPop, notice, wake,
+  selected: () => selected, measuring: () => measuring, stopMeasuring: () => $('measure').click(), measureBetween });
+const assistant = createAssistant({ address: __ASSISTANT__, actions, lookup, model: editor.model, editor, openPop, notice, wake });
+window.__campus = { lookup, actions, assistant, wake, world, walk, grass, signs, morrow, buses, editor, streets, impact, share, mouse, remotes, view, scene, camera, controls, buildings, flyTo, flyPose, select, renderer, trees, look, sun, THREE, pointcloud, realistic, getRatio: () => ratio }; // handy for debugging in the console
 
 // Opening view: glide in over the Main Quad, from the southwest where the afternoon sun is.
 const OPEN = { target: new THREE.Vector3(-8, 0, -28), position: new THREE.Vector3(-265, 300, 470) };
@@ -743,7 +758,7 @@ function boot() {
   if (!(settled && opening.shown > 0.97) && elapsed < 25000) return;
   opening.on = false; wake(1);
   $('loading').classList.add('done'); setTimeout(() => { $('loading').hidden = true; }, 600);
-  const mine = editor.model.restore(), told = share.fromAddress();
+  const mine = editor.model.restore(), told = share.fromAddress(); assistant?.ready();
   if (told) notice(mine ? `${told} Undo brings back your own.` : told);
   else if (mine) notice('Your plan from last time is open. Switch to Today to see campus as it is.');
   if (!calm) { controls.target.set(0, 0, 0); camera.position.set(-900, 1050, 1500); flyPose(OPEN.target, OPEN.position, 3.2); }

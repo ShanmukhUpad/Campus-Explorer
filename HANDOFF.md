@@ -1,6 +1,6 @@
 # Handoff: UIUC Campus Explorer (web prototype)
 
-Where things stand as of 2026-12-30, and what to do next. Start here when picking this up in a new session.
+Where things stand as of 2026-12-31, and what to do next. Start here when picking this up in a new session.
 
 ## What it is
 
@@ -12,7 +12,18 @@ materials, a walnut table). An optional Realistic view streams Google Photoreali
 - Repo: https://github.com/ShanmukhUpad/Campus-Explorer (local folder is still named `Campus-XR-Planning-Table`)
 - Linked from the CV resume and the portfolio site's Projects section (image: `Personal_Website/public/projects/campus-explorer.webp`)
 
-## Newest work: walking, signs, window depth, stadium, buses (2026-12-30)
+## Assistant (2026-12-31)
+
+The sparkle button: type a request, Claude Sonnet 5.5 (`claude-sonnet-5-5`, the user's choice, no fallback model) carries it out on the page. Setup and limits: README, "Assistant: key and limits".
+- **How**: the tool loop runs in the browser (SDK tool runner, `thread: false` so the relay sees the whole conversation) because the tools work the page. The relay sets model, instructions, tools and length.
+  No vector search: tools query our data exactly (`src/assistant/lookup.js`).
+- **Rules to keep**: history only grows (thinking blocks go back unchanged); page state travels in the user message, never in the instructions (prompt cache); all changes of one request share one undo tag;
+  Claude's text is shown as text, never HTML. New controls on the page: `check_assistant.mjs` fails until they have a tool or a reason.
+- **Instructions that came from trying it**: name candidates for demolition even if open ground is enough when asked; never remove a building nobody named just to clear an overlap.
+- **The Worker** `campus-assistant` is deployed separately from the site (`wrangler deploy`, not GitHub). After changing `assistant/` deploy both. `digital-diary` in the same account is another project.
+- **Known**: requests took 1 to 10 s when tried; Anthropic's SDK adds about 0.5 MB to the page; "find a site" on the whole campus takes about 6 s; not tried on a real phone.
+
+## Newest work before that: walking, signs, window depth, stadium, buses (2026-12-30)
 
 The aim: move a building, then stand on the sidewalk in front of it. Prompted by the game "Late for Class", but nothing is taken from it.
 - **Speed**: the campus is drawn once per frame (it was twice), only when something changes (`wake()` in `main.js`; anything new that moves must call it), and
@@ -99,6 +110,7 @@ Read this first; older sections below describe the 1 km circle (1,072 buildings)
 | `web-prototype/src/realistic.js` | Google 3D Tiles via Cesium ion (`createRealistic`), ground alignment, credits, loader |
 | `web-prototype/src/look.js` | Post-processing chain: AO, lens (model view) or paint/ink (photo view), bloom, OutputPass, sharpen; `setMode('model' / 'photo' / 'points')` |
 | `web-prototype/src/style.js` | Shaders: LensShader (tilt-shift, grade), PaintShader (Kuwahara brush R=2, seasonal recolor, color grade), InkShader, SharpenShader (luma-only, plus final green-saturation cap) |
+| `web-prototype/src/assistant/`, `web-prototype/assistant/` | The assistant: page side, and what the relay shares |
 | `web-prototype/src/index.html` | Panel UI; default checkbox states live here |
 | `web-prototype/tools/bake_campus.py` | Turns Overture parquet files into `web-prototype/data/campus.json` |
 | `web-prototype/data/campus.json` | Baked data: `buildings[]` with `n` name, `h` height (m), `c` category, `k` kind, `r` rings |

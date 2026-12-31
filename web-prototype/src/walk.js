@@ -306,6 +306,9 @@ export function createWalk(world) {
   /** Goes and stands in front of a building, from wherever you are now (search uses this while walking). */
   function visit(mesh) { refresh(); const p = before(mesh, null); if (p) go(p); return !!p; }
 
+  /** Stands on the nearest free spot to a point on the map, looking the way the camera looks. */
+  function visitAt(x, z) { refresh(); const p = footing.nearest(x, z); if (p) go({ ...p, yaw: heading(), pitch: 0 }); return !!p; }
+
   // ---- Looking and walking ----
   const nod = (v) => clamp(v, -1.2, 1.3);
   function look(dx, dy) { const k = (camera.fov * RAD) / window.innerHeight; yawTo -= dx * k; pitchTo = nod(pitchTo - dy * k); } // mouse and touch: you turn the way you drag
@@ -378,7 +381,7 @@ export function createWalk(world) {
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, letGo);
 
   return {
-    get on() { return on; }, get armed() { return armed; }, arm, click, stop, tick, sync, visit, footing, me,
+    get on() { return on; }, get armed() { return armed; }, arm, click, stop, tick, sync, visit, visitAt, footing, me,
     /** The near plane that suits the height above ground: close things matter down here, crisp depth on the way. */
     get near() { return glide ? clamp((camera.position.y - EYE) * 0.05, 0.25, 5) : 0.25; },
     get pose() { return { x: me.x, z: me.z, foot: me.foot, yaw: yawTo, pitch: pitchTo, gliding: !!glide }; },

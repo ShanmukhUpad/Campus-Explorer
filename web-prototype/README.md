@@ -16,6 +16,8 @@ inside it), so it works offline with no server. The one exception is the lidar p
 - **Plan:** hold a building for a moment and drag it. Handles turn it, stretch it and change its height; the card duplicates or removes it. Streets and
   intersections work the same way, with lanes to drag on the card. "Today / Plan" switches back and forth, "Impact" compares them: floor space,
   street space, sun on the ground, city limits. A plan is saved in the browser and shared as a link, a file, GeoJSON or a picture.
+- **Assistant:** the sparkle button. Type what you want ("Create a gym on the north side of campus and find out what could make room for it") and Claude Sonnet 5.5
+  does it on the page: buildings, streets, view, date, layers, measuring, looking things up. All changes of one request are one step to undo. Facts come from our own data; it says what is unknown.
 - **Hands and Wii Remote:** the hand button turns on hand control (webcam; the picture is never shown and never leaves the browser) or connects a Wii
   Remote (Chrome or Edge; a sensor bar makes it a true pointer). Both move a pointer that does what the mouse does. With hands, the pointer sits where your fingertip covers the screen; a 20-second setup
   (point at nine dots, pinch twice) makes that exact for your camera, screen and hand. Keep the hand about a forearm from the screen: closer, the camera can't see it. "Practice" measures how well it works.
@@ -97,6 +99,10 @@ inside it), so it works offline with no server. The one exception is the lidar p
 | `tools/show_walls.mjs` | Prints a building's walls (side, length, roof edge), to work out which side a photo shows. |
 | `src/realistic.js` | Optional **Realistic** view: Google Photorealistic 3D Tiles (a 3D mesh made from aerial photos) streamed through Cesium ion with NASA's 3DTilesRenderer, cut to the model's rectangle. Loads once behind the opening screen and stays in memory, so every visit uses some of the free monthly quota. The invisible building footprints stay on top so clicking still works. Google credits must stay visible. |
 | `src/style.js` | The image filters: the **tilt-shift lens** and color grade of the model view, and for the photo view a Kuwahara "paint" filter with soft ink outlines. |
+| `src/assistant/` | The assistant in the page: `panel.js` (button and box), `talk.js` (the conversation, with Anthropic's SDK), `lookup.js` (exact answers from the data, room for a building), `actions.js` (edits, view, switches). |
+| `assistant/` | What page and relay share: `tools.mjs` (what Claude can do), `prompt.mjs` (its instructions), `relay.mjs` (key, limits, checks), `worker.mjs` (the relay on Cloudflare). |
+| `data/heritage.json` | National Register buildings, decided demolitions, master plan notes and ground nobody may build on, each with its source. |
+| `tools/check_assistant.mjs` | Checks lookups, sites, undo, refused inputs, the relay's limits, and that no key is in the page. A new control on the page needs a tool or a reason here. |
 | `build.mjs` | Uses esbuild to bundle everything into the single `dist/index.html`. |
 
 ## Rebuilding after you change code
@@ -146,6 +152,15 @@ Then rebuild the look, in this order (each script's header shows its arguments):
 Streets: `fetch_streets.py` → `bake_streets.py`, `bake_zoning.py`. Last: `bake_signs.py`, `bake_buses.py`, `bake_outside.py`.
 After moving the edges in `tools/area.py`, start at the very beginning: download the Overture files for the new box (command in `bake_campus.py`),
 then all of the above, then the ten `tools/check_*.mjs`.
+
+## Assistant: key and limits
+The browser never gets the Claude key. It talks to a relay that adds the key, the instructions and the tools, and accepts nothing but a conversation.
+- **On your computer:** put `Claude_Token=...` in the project's `.env`. `npm run dev` is the relay; no limits, only for this computer.
+- **On the live site:** the Cloudflare Worker `campus-assistant`. Its two secrets are set on Cloudflare's website (the Worker, Settings, Variables and secrets, type Secret): `CLAUDE_KEY`, and `OWNER_CODE`,
+  a long random code. Whoever saves that code in the panel has no daily limit.
+- **Limits** (`LIMITS` in `assistant/relay.mjs`): 20 requests a day per visitor, 100 per internet address, 200 for all visitors together. Set a monthly limit in the Claude Console as well.
+- **After changing anything in `assistant/`**, put the Worker online again, from that folder: `npx wrangler@4.177.0 deploy`. The secrets stay.
+- Conversations are not stored. The Worker keeps counters under scrambled names and deletes them after a day.
 
 ## How this maps to the headset version
 The same ideas carry over to Unity: the info panel becomes a floating panel, mouse clicks become a pinch, OrbitControls

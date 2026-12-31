@@ -250,7 +250,7 @@ export function createStreets({ data, drives, model, layer, camera, dom, level, 
   };
 
   const api = {
-    root, network: () => net, shape: () => shape, today, todayShape, clashing, select, nameOf, nodeRec, streetRec, gapAt,
+    root, network: () => net, shape: () => shape, today, todayShape, clashing, select, nameOf, nodeRec, streetRec, gapAt, split, freeIds,
     get selected() { return selected; }, get held() { return held; },
     get planOn() { return planOn; },
     grab(x, y, src, turn) {

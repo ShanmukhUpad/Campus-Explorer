@@ -3,6 +3,8 @@
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { relay } from './assistant/relay.mjs';
+import { ADDRESS } from './assistant/address.mjs';
 
 // Cesium ion token for the Realistic view: the CESIUM_TOKEN environment variable (GitHub Actions), else .env
 // (this folder or the project folder).
@@ -20,6 +22,9 @@ function readToken() {
 const token = process.env.NO_TOKEN ? '' : readToken(); // NO_TOKEN=1 builds without it
 if (!token) console.log('No CESIUM_TOKEN variable and no Cesium_Token in .env: Realistic view will be disabled.');
 
+// The assistant's Claude key is only ever used by the dev server below. It must never get into the page.
+function readClaudeKey() { for (const f of ['.env', '../.env']) try { const m = readFileSync(f, 'utf8').match(/^\s*claude_token\s*=\s*["']?([^"'\r\n]+)/im); if (m) return m[1].trim(); } catch {} return ''; }
+
 const watch = process.argv.includes('--watch');
 // Files that sit next to index.html and are only fetched when needed: { name in dist: where it comes from }.
 const WASM = 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal';
@@ -35,6 +40,7 @@ const inline = {
       if (result.errors.length) return;
       const js = result.outputFiles[0].text.replaceAll('</script', '<\\/script');
       const html = readFileSync('src/index.html', 'utf8').replace('<!--APP-->', () => `<script>${js}</script>`);
+      if (/sk-ant-[\w-]{8}/.test(html)) throw new Error('A Claude key is in the page. Nothing was written.');
       mkdirSync('dist', { recursive: true });
       writeFileSync('dist/index.html', html);
       console.log(`dist/index.html written (${(html.length / 1024).toFixed(0)} KB)`);
@@ -56,17 +62,31 @@ const ctx = await esbuild.context({
   loader: { '.json': 'json', '.gz': 'binary', '.woff2': 'binary' }, // baked data (roofs, trees, ground map) is inlined as bytes
   define: {
     __CESIUM_TOKEN__: JSON.stringify(token),
+    __ASSISTANT__: JSON.stringify(watch ? '/api/assistant' : ADDRESS),
     // three's DRACOLoader builds default file paths from import.meta.url, which a one-file bundle doesn't have.
     // Any valid URL works: realistic.js points the loader at Google's hosted Draco decoder instead.
     'import.meta.url': JSON.stringify('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'),
   },
   plugins: [inline],
 });
+/** The assistant on this computer: no limits, but only for a page of this server, opened on this computer. Other sites and other devices are refused. */
+async function assistant(req, res) {
+  const here = /^(localhost|127\.0\.0\.1|\[::1\]|[\w-]+\.localhost):5173$/, from = req.headers.origin;
+  if (!/^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress ?? '') || !here.test(req.headers.host ?? '') || !from || !here.test(from.replace(/^http:\/\//, ''))) { res.statusCode = 403; return res.end('Only on this computer.'); }
+  const stop = new AbortController(); res.on('close', () => stop.abort());
+  try {
+    const parts = []; for await (const c of req) parts.push(c);
+    const r = await relay(new Request(`http://localhost${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' }, body: req.method === 'POST' ? Buffer.concat(parts) : undefined, signal: stop.signal }), { key: readClaudeKey(), owner: true });
+    res.writeHead(r.status, Object.fromEntries(r.headers)); if (r.body) for await (const c of r.body) res.write(c);
+  } catch (e) { if (!stop.signal.aborted) { console.log('Assistant:', e.message); if (!res.headersSent) res.statusCode = 500; } }
+  res.end();
+}
 if (watch) {
   // Dev mode: rebuild on every save and serve dist/ at http://localhost:5173 (refresh the page to see changes).
   await ctx.watch();
   const { createServer } = await import('node:http');
   createServer((req, res) => {
+    if (req.url.split('?')[0] === '/api/assistant/v1/messages') return void assistant(req, res);
     const file = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
     if (file in SIDE_FILES && existsSync(`dist/${file}`)) {
       const data = readFileSync(`dist/${file}`);

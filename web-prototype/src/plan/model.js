@@ -86,6 +86,8 @@ export function createModel({ storage = null, key = 'campus-plan' } = {}) {
     get empty() { return isEmpty(state); },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
+    /** Whether undo can bring back exactly this state. */
+    canReturnTo(s) { return past.includes(s); },
     on(f) { listeners.add(f); return () => listeners.delete(f); },
     /** Sets several records at once, as one undo step: [[part, id, record or null], ...]. */
     set(changes, tag) {
@@ -99,7 +101,7 @@ export function createModel({ storage = null, key = 'campus-plan' } = {}) {
       }
       if (!same) go(next, 'edit', tag);
     },
-    rename(name) { if (name !== state.name) go({ ...state, name }, 'edit', 'name'); },
+    rename(name, tag = 'name') { if (name !== state.name) go({ ...state, name }, 'edit', tag); },
     undo() { if (!past.length) return false; future.push(state); state = past.pop(); lastTag = null; tell('undo'); return true; },
     redo() { if (!future.length) return false; past.push(state); state = future.pop(); lastTag = null; tell('redo'); return true; },
     clear() { if (!isEmpty(state)) go({ ...EMPTY, name: '' }, 'clear'); },

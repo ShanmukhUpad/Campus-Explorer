@@ -8,6 +8,7 @@
     "dev": "node build.mjs --watch"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@mediapipe/tasks-vision": "1.5.0",
     "3d-tiles-renderer": "^0.5.4",
     "three": "^0.187.0"
