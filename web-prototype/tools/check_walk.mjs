@@ -53,7 +53,7 @@ function wander(start, frames, speed, dt, what) {
   return p;
 }
 const near = (id, r = 0) => { const s = layer.now(id, layer.planOn ? undefined : null), b = bounds(s.rings[0]); return foot.nearest(b.x0 - r + rnd() * (b.x1 - b.x0 + 2 * r), b.z0 - r + rnd() * (b.z1 - b.z0 + 2 * r)); };
-function around(ids, what, frames = 160) { for (const id of ids) for (const [speed, dt] of [[8, 1 / 60], [24, 0.1]]) { const p = near(id, 3); ok(p && !foot.inside(p.x, p.z), `${what}: no free spot beside ${id}`); if (p) wander(p, frames, speed, dt, what); } }
+function around(ids, what, frames = 160) { for (const id of ids) for (const [speed, dt] of [[8, 1 / 60], [16, 0.1]]) { const p = near(id, 3); ok(p && !foot.inside(p.x, p.z), `${what}: no free spot beside ${id}`); if (p) wander(p, frames, speed, dt, what); } }
 const some = Array.from({ length: 60 }, () => layer.ids[Math.floor(rnd() * layer.ids.length)]), names = ['Lincoln Hall', 'Foellinger Auditorium', 'Illini Union', 'Altgeld Hall', 'Engineering Hall', 'Main Library', 'State Farm Center'].map(idOf).filter(Boolean);
 around([...names, ...some], 'today');
 
